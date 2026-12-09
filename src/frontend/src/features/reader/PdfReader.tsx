@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Filter,
   Focus,
+  History,
   Palette,
   RotateCcw,
   ZoomIn,
@@ -63,6 +64,7 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
   const [focusMode, setFocusMode] = useState(false);
   const [focusDimIntensity, setFocusDimIntensity] = useState<FocusDimIntensity>('medium');
   const [skipHeaders, setSkipHeaders] = useState(true);
+  const [contextRewind, setContextRewind] = useState(true);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const queueRef = useRef<AudioQueueController | null>(null);
@@ -202,6 +204,10 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
     queueRef.current?.setSentences(orderedSentences);
   }, [orderedSentences]);
 
+  useEffect(() => {
+    queueRef.current?.setContextRewind(contextRewind, 1);
+  }, [contextRewind]);
+
   const handleSentencesExtracted = useCallback((pageNum: number, sentences: PageSentence[]) => {
     setSentencesByPage((prev) => ({ ...prev, [pageNum]: sentences }));
 
@@ -210,6 +216,7 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
       const target = sentences[pending.sentenceIndex] ?? sentences[0] ?? null;
       if (target) {
         setActiveSentence(target);
+        window.setTimeout(() => queueRef.current?.setRestoredPosition(target.id), 0);
       }
       pendingResumeRef.current = null;
     }
@@ -522,6 +529,21 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
           >
             <Filter className="h-3.5 w-3.5" />
             <span>{t('reader.skipHeaders')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setContextRewind((prev) => !prev)}
+            aria-pressed={contextRewind}
+            title={t('reader.contextRewindTooltip')}
+            className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+              contextRewind
+                ? 'border-sky-500/60 bg-sky-500/15 text-sky-200'
+                : 'border-slate-700 bg-slate-800 text-slate-400 hover:border-slate-600'
+            }`}
+          >
+            <History className="h-3.5 w-3.5" />
+            <span>{t('reader.contextRewind')}</span>
           </button>
         </div>
       </div>
