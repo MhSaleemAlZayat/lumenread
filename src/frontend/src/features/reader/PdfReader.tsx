@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  Focus,
   RotateCcw,
   ZoomIn,
   ZoomOut,
@@ -18,7 +19,7 @@ import type { ReadingProgressDto } from '../../types/progress';
 import type { PageSentence } from '../../types/reader';
 import type { VoiceDto } from '../../types/tts';
 import { PlayerBar } from '../player/PlayerBar';
-import { PdfPage } from './PdfPage';
+import { PdfPage, type FocusDimIntensity } from './PdfPage';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/build/pdf.worker.min.mjs',
@@ -54,6 +55,8 @@ export function PdfReader({ book, onBack }: PdfReaderProps) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const [playerError, setPlayerError] = useState<string | null>(null);
+  const [focusMode, setFocusMode] = useState(false);
+  const [focusDimIntensity, setFocusDimIntensity] = useState<FocusDimIntensity>('medium');
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const queueRef = useRef<AudioQueueController | null>(null);
@@ -245,6 +248,9 @@ export function PdfReader({ book, onBack }: PdfReaderProps) {
       } else if (e.key === ']') {
         e.preventDefault();
         handleSpeedChange(speed + 0.1);
+      } else if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        setFocusMode((prev) => !prev);
       }
     };
 
@@ -437,6 +443,36 @@ export function PdfReader({ book, onBack }: PdfReaderProps) {
               <RotateCcw className="h-3.5 w-3.5" />
             </button>
           </div>
+
+          <div className="flex items-center gap-1.5 border-s border-slate-700 ps-3">
+            <button
+              type="button"
+              onClick={() => setFocusMode((prev) => !prev)}
+              aria-pressed={focusMode}
+              title={t('reader.focusModeTooltip')}
+              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+                focusMode
+                  ? 'border-amber-500/70 bg-amber-500/20 text-amber-200'
+                  : 'border-slate-700 bg-slate-800 text-slate-300 hover:border-indigo-500'
+              }`}
+            >
+              <Focus className="h-3.5 w-3.5" />
+              <span>{t('reader.focusMode')}</span>
+            </button>
+
+            {focusMode && (
+              <select
+                aria-label={t('reader.dimIntensity')}
+                value={focusDimIntensity}
+                onChange={(e) => setFocusDimIntensity(e.target.value as FocusDimIntensity)}
+                className="rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200 focus:border-amber-500 focus:outline-none"
+              >
+                <option value="low">{t('reader.dimLow')}</option>
+                <option value="medium">{t('reader.dimMedium')}</option>
+                <option value="high">{t('reader.dimHigh')}</option>
+              </select>
+            )}
+          </div>
         </div>
       </div>
 
@@ -463,6 +499,8 @@ export function PdfReader({ book, onBack }: PdfReaderProps) {
                 defaultHeight={baseSize.height}
                 defaultLanguage={bookLanguage}
                 activeSentenceId={activeSentence?.id ?? null}
+                focusMode={focusMode}
+                focusDimIntensity={focusDimIntensity}
                 onBecomeVisible={handleVisiblePage}
                 onSentencesExtracted={handleSentencesExtracted}
                 onSelectSentence={handleSelectSentence}

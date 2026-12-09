@@ -35,7 +35,13 @@
     "resetZoom": "Reset zoom",
     "prevSentence": "Previous sentence",
     "nextSentence": "Next sentence",
-    "clickSentenceHint": "Click any sentence on the page to start reading aloud."
+    "clickSentenceHint": "Click any sentence on the page to start reading aloud.",
+    "focusMode": "Focus",
+    "focusModeTooltip": "Spotlight Focus Mode (F)",
+    "dimIntensity": "Dim intensity",
+    "dimLow": "Low",
+    "dimMedium": "Medium",
+    "dimHigh": "High"
   },
   "player": {
     "play": "Play (Space)",

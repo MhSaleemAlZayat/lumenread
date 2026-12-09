@@ -3,6 +3,14 @@ import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import { extractPageSentences } from '../../services/pdfTextMapper';
 import type { PageSentence, RawPdfTextItem } from '../../types/reader';
 
+export type FocusDimIntensity = 'low' | 'medium' | 'high';
+
+const DIM_OPACITY: Record<FocusDimIntensity, number> = {
+  low: 0.35,
+  medium: 0.55,
+  high: 0.75,
+};
+
 interface PdfPageProps {
   pdf: PDFDocumentProxy;
   pageNumber: number;
@@ -11,6 +19,8 @@ interface PdfPageProps {
   defaultHeight: number;
   defaultLanguage: 'en' | 'ar';
   activeSentenceId: string | null;
+  focusMode: boolean;
+  focusDimIntensity: FocusDimIntensity;
   onBecomeVisible?: (pageNumber: number) => void;
   onSentencesExtracted?: (pageNumber: number, sentences: PageSentence[]) => void;
   onSelectSentence?: (sentence: PageSentence) => void;
@@ -35,6 +45,8 @@ export function PdfPage({
   defaultHeight,
   defaultLanguage,
   activeSentenceId,
+  focusMode,
+  focusDimIntensity,
   onBecomeVisible,
   onSentencesExtracted,
   onSelectSentence,
@@ -179,6 +191,12 @@ export function PdfPage({
     activeEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }, [activeSentenceId]);
 
+  const activeSentenceOnPage = activeSentenceId
+    ? sentences.find((s) => s.id === activeSentenceId) ?? null
+    : null;
+  const spotlightMaskId = `spotlight-mask-${pageNumber}`;
+  const dimOpacity = DIM_OPACITY[focusDimIntensity];
+
   return (
     <div
       ref={containerRef}
@@ -190,6 +208,39 @@ export function PdfPage({
       {shouldRender ? (
         <>
           <canvas ref={canvasRef} dir="ltr" className="block" />
+          {focusMode && activeSentenceId && (
+            <svg
+              viewBox="0 0 100 100"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 h-full w-full transition-opacity duration-200"
+            >
+              <defs>
+                <mask id={spotlightMaskId}>
+                  <rect x="0" y="0" width="100" height="100" fill="white" />
+                  {activeSentenceOnPage?.boxes.map((box, idx) => (
+                    <rect
+                      key={`cut-${idx}`}
+                      x={Math.max(0, box.x * 100 - 0.5)}
+                      y={Math.max(0, box.y * 100 - 0.35)}
+                      width={Math.min(100, box.width * 100 + 1)}
+                      height={Math.min(100, box.height * 100 + 0.7)}
+                      rx="0.6"
+                      fill="black"
+                    />
+                  ))}
+                </mask>
+              </defs>
+              <rect
+                x="0"
+                y="0"
+                width="100"
+                height="100"
+                fill={`rgba(2, 6, 23, ${dimOpacity})`}
+                mask={`url(#${spotlightMaskId})`}
+              />
+            </svg>
+          )}
           <div className="pointer-events-none absolute inset-0">
             {sentences.map((sentence) => {
               const isActive = sentence.id === activeSentenceId;
