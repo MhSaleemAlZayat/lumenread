@@ -1,0 +1,53 @@
+# .NET / C#
+bin/
+obj/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+TestResults/
+coverage*/
+
+# Node / React / Vite
+node_modules/
+dist/
+dist-ssr/
+*.local
+.vite/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Local AI / TTS Models & Audio Cache
+*.onnx
+*.onnx.json
+*.bin
+models/
+Models/
+audio-cache/
+
+# Local Database & User PDF Storage
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+storage/
+uploads/
+*.pdf
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+appsettings.Development.local.json
+appsettings.Local.json
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
