@@ -56,6 +56,9 @@ export function PdfReader({ book, onBack }: PdfReaderProps) {
 
     const loadingTask = pdfjsLib.getDocument({
       url: `/api/books/${book.id}/file`,
+      cMapUrl: '/pdfjs/cmaps/',
+      cMapPacked: true,
+      standardFontDataUrl: '/pdfjs/standard_fonts/',
     });
 
     loadingTask.promise

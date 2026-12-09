@@ -117,9 +117,12 @@ export function PdfPage({
       canvas.style.width = `${viewport.width}px`;
       canvas.style.height = `${viewport.height}px`;
 
-      context.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-      renderTask = page.render({ canvasContext: context, canvas, viewport });
+      renderTask = page.render({
+        canvasContext: context,
+        canvas,
+        viewport,
+        transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
+      });
       try {
         await renderTask.promise;
       } catch (err) {
@@ -146,6 +149,7 @@ export function PdfPage({
           unscaledViewport.height,
           pageNumber,
           defaultLanguage,
+          unscaledViewport.transform,
         );
 
         extractedRef.current = true;
@@ -200,7 +204,7 @@ export function PdfPage({
                     width: `${box.width * 100}%`,
                     height: `${box.height * 100}%`,
                   }}
-                  className={`pointer-events-auto absolute cursor-pointer rounded-sm transition-colors ${
+                  className={`pointer-events-auto absolute cursor-pointer rounded-sm transition-colors focus:outline-none ${
                     isActive
                       ? 'bg-amber-300/45 ring-2 ring-amber-400/80'
                       : isHovered
