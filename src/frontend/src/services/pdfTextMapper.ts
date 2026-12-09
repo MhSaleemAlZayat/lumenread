@@ -26,11 +26,20 @@ interface PositionedFragment {
   text: string;
   box: BoundingBox;
   lineIndex: number;
+  startsNewBlock: boolean;
 }
 
 interface IndexedChar {
   box: BoundingBox;
   lineIndex: number;
+}
+
+interface VisualLine {
+  yCenter: number;
+  yTop: number;
+  yBottom: number;
+  height: number;
+  items: Array<{ text: string; box: BoundingBox }>;
 }
 
 export function detectTextLanguage(text: string, fallback: 'en' | 'ar' = 'en'): 'en' | 'ar' {
@@ -59,9 +68,20 @@ export function normalizeTextFragment(raw: string): string {
     .replace(/\s+/g, ' ');
 }
 
+function applyViewportTransform(
+  vt: readonly number[],
+  x: number,
+  y: number,
+): [number, number] {
+  const vx = vt[0] * x + vt[2] * y + vt[4];
+  const vy = vt[1] * x + vt[3] * y + vt[5];
+  return [vx, vy];
+}
+
 /**
- * Converts PDF.js TextContent items (in bottom-left PDF coordinates) into ordered,
- * cleaned sentences with normalized (0..1) top-left bounding boxes.
+ * Converts PDF.js TextContent items into ordered, cleaned sentences with
+ * pixel-accurate normalized (0..1) top-left bounding boxes using viewport.transform
+ * (accounting for CropBox/MediaBox offsets and page rotation).
  */
 export function extractPageSentences(
   rawItems: RawPdfTextItem[],
@@ -69,10 +89,15 @@ export function extractPageSentences(
   pageHeight: number,
   pageNumber: number,
   defaultLanguage: 'en' | 'ar',
+  viewportTransform?: readonly number[],
 ): PageSentence[] {
   if (pageWidth <= 0 || pageHeight <= 0 || rawItems.length === 0) {
     return [];
   }
+
+  const vt = viewportTransform && viewportTransform.length >= 6
+    ? viewportTransform
+    : [1, 0, 0, -1, 0, pageHeight];
 
   const normalizedItems = rawItems
     .map((item) => {
@@ -86,10 +111,18 @@ export function extractPageSentences(
           ? item.height
           : Math.hypot(item.transform[2] ?? 0, item.transform[3] ?? 0) || 12;
 
-      const x = clamp01(tx / pageWidth);
-      const height = clamp01(fontHeight / pageHeight);
-      const y = clamp01(1 - (ty + fontHeight) / pageHeight);
-      const width = clamp01(Math.max(item.width, fontHeight * 0.4) / pageWidth);
+      const [vx, vy] = applyViewportTransform(vt, tx, ty);
+      const [vxEnd] = applyViewportTransform(vt, tx + Math.max(item.width, fontHeight * 0.35), ty);
+
+      const leftPx = Math.min(vx, vxEnd);
+      const widthPx = Math.abs(vxEnd - vx);
+      const topPx = vy - fontHeight * 0.88;
+      const heightPx = fontHeight * 1.15;
+
+      const x = clamp01(leftPx / pageWidth);
+      const y = clamp01(topPx / pageHeight);
+      const width = clamp01(widthPx / pageWidth);
+      const height = clamp01(heightPx / pageHeight);
 
       return { text, box: { x, y, width, height } };
     })
@@ -101,7 +134,7 @@ export function extractPageSentences(
 
   // Group items into visual lines by vertical center
   const sortedByY = [...normalizedItems].sort((a, b) => a.box.y - b.box.y);
-  const lines: Array<{ yCenter: number; height: number; items: Array<{ text: string; box: BoundingBox }> }> = [];
+  const lines: VisualLine[] = [];
 
   for (const item of sortedByY) {
     const center = item.box.y + item.box.height / 2;
@@ -112,75 +145,115 @@ export function extractPageSentences(
     if (match) {
       match.items.push(item);
       match.yCenter = (match.yCenter + center) / 2;
+      match.yTop = Math.min(match.yTop, item.box.y);
+      match.yBottom = Math.max(match.yBottom, item.box.y + item.box.height);
       match.height = Math.max(match.height, item.box.height);
     } else {
-      lines.push({ yCenter: center, height: item.box.height, items: [item] });
+      lines.push({
+        yCenter: center,
+        yTop: item.box.y,
+        yBottom: item.box.y + item.box.height,
+        height: item.box.height,
+        items: [item],
+      });
     }
   }
 
-  // Order items within each line according to LTR or Arabic RTL
+  // Sort visual lines top-to-bottom and detect paragraph / heading boundaries
+  lines.sort((a, b) => a.yTop - b.yTop);
+
   const orderedFragments: PositionedFragment[] = [];
   lines.forEach((line, lineIndex) => {
+    const prevLine = lineIndex > 0 ? lines[lineIndex - 1] : null;
+    const verticalGap = prevLine ? line.yTop - prevLine.yBottom : 0;
+    const minHeight = prevLine ? Math.min(prevLine.height, line.height) : line.height;
+    const maxHeight = prevLine ? Math.max(prevLine.height, line.height) : line.height;
+
+    const isParagraphGap = prevLine !== null && verticalGap > maxHeight * 0.75;
+    const isFontSizeJump = prevLine !== null && minHeight > 0 && (maxHeight - minHeight) / minHeight > 0.25;
+    const startsNewBlock = isParagraphGap || isFontSizeJump;
+
     const lineText = line.items.map((i) => i.text).join(' ');
     const lineLang = detectTextLanguage(lineText, defaultLanguage);
     const ordered = [...line.items].sort((a, b) =>
       lineLang === 'ar' ? b.box.x - a.box.x : a.box.x - b.box.x,
     );
 
-    for (const item of ordered) {
-      orderedFragments.push({ text: item.text, box: item.box, lineIndex });
-    }
+    ordered.forEach((item, itemIdx) => {
+      orderedFragments.push({
+        text: item.text,
+        box: item.box,
+        lineIndex,
+        startsNewBlock: startsNewBlock && itemIdx === 0,
+      });
+    });
   });
 
-  // Build unified text + per-character box map while fixing English hyphenated line breaks
-  let fullText = '';
-  const charMap: IndexedChar[] = [];
+  // Group fragments into independent paragraphs/blocks so headings never merge with body text
+  const blocks: PositionedFragment[][] = [];
+  let currentBlock: PositionedFragment[] = [];
 
-  for (let i = 0; i < orderedFragments.length; i++) {
-    const frag = orderedFragments[i];
-    const trimmed = frag.text.trim();
-    if (!trimmed) continue;
+  for (const frag of orderedFragments) {
+    if (frag.startsNewBlock && currentBlock.length > 0) {
+      blocks.push(currentBlock);
+      currentBlock = [];
+    }
+    currentBlock.push(frag);
+  }
+  if (currentBlock.length > 0) {
+    blocks.push(currentBlock);
+  }
 
-    const prevLine = charMap.length > 0 ? charMap[charMap.length - 1].lineIndex : frag.lineIndex;
-    const isLineBreak = frag.lineIndex !== prevLine;
+  const sentences: PageSentence[] = [];
+  let sentenceIdx = 0;
 
-    if (fullText.length > 0) {
-      if (isLineBreak && isEnglishHyphenBreak(fullText, trimmed)) {
-        // Remove trailing hyphen and join directly
-        fullText = fullText.slice(0, -1);
-        charMap.pop();
-      } else if (!fullText.endsWith(' ')) {
-        fullText += ' ';
+  for (const block of blocks) {
+    let blockText = '';
+    const charMap: IndexedChar[] = [];
+
+    for (const frag of block) {
+      const trimmed = frag.text.trim();
+      if (!trimmed) continue;
+
+      const prevLine = charMap.length > 0 ? charMap[charMap.length - 1].lineIndex : frag.lineIndex;
+      const isLineBreak = frag.lineIndex !== prevLine;
+
+      if (blockText.length > 0) {
+        if (isLineBreak && isEnglishHyphenBreak(blockText, trimmed)) {
+          blockText = blockText.slice(0, -1);
+          charMap.pop();
+        } else if (!blockText.endsWith(' ')) {
+          blockText += ' ';
+          charMap.push({ box: frag.box, lineIndex: frag.lineIndex });
+        }
+      }
+
+      for (let c = 0; c < trimmed.length; c++) {
+        blockText += trimmed[c];
         charMap.push({ box: frag.box, lineIndex: frag.lineIndex });
       }
     }
 
-    for (let c = 0; c < trimmed.length; c++) {
-      fullText += trimmed[c];
-      charMap.push({ box: frag.box, lineIndex: frag.lineIndex });
+    const spans = splitIntoSentenceSpans(blockText);
+    for (const span of spans) {
+      const text = blockText.slice(span.start, span.end).trim();
+      if (!text) continue;
+
+      const sliceChars = charMap.slice(span.start, span.end);
+      const boxes = mergeBoxesByLine(sliceChars);
+      const language = detectTextLanguage(text, defaultLanguage);
+
+      sentences.push({
+        id: `p${pageNumber}-s${sentenceIdx}`,
+        pageNumber,
+        sentenceIndex: sentenceIdx,
+        text,
+        language,
+        boxes,
+      });
+      sentenceIdx++;
     }
   }
-
-  const spans = splitIntoSentenceSpans(fullText);
-  const sentences: PageSentence[] = [];
-
-  spans.forEach((span, idx) => {
-    const text = fullText.slice(span.start, span.end).trim();
-    if (!text) return;
-
-    const sliceChars = charMap.slice(span.start, span.end);
-    const boxes = mergeBoxesByLine(sliceChars);
-    const language = detectTextLanguage(text, defaultLanguage);
-
-    sentences.push({
-      id: `p${pageNumber}-s${idx}`,
-      pageNumber,
-      sentenceIndex: idx,
-      text,
-      language,
-      boxes,
-    });
-  });
 
   return sentences;
 }
@@ -233,14 +306,12 @@ function splitIntoSentenceSpans(text: string): Array<{ start: number; end: numbe
 }
 
 function shouldIgnorePeriod(text: string, periodIndex: number): boolean {
-  // Ignore decimal numbers like 3.14
   const prev = text[periodIndex - 1];
   const next = text[periodIndex + 1];
   if (prev && next && /\d/.test(prev) && /\d/.test(next)) {
     return true;
   }
 
-  // Extract token ending at periodIndex to check abbreviations (Dr., e.g., etc.)
   let tokenStart = periodIndex;
   while (tokenStart > 0 && !/\s/.test(text[tokenStart - 1])) {
     tokenStart--;
@@ -262,7 +333,6 @@ function pushSubSpans(
     const windowEnd = cursor + MAX_SENTENCE_CHARS;
     let splitAt = -1;
 
-    // Prefer splitting at Arabic/English comma or semicolon
     for (let i = windowEnd; i > cursor + 40; i--) {
       if (text[i] === '،' || text[i] === ',' || text[i] === ';') {
         splitAt = i + 1;
@@ -270,7 +340,6 @@ function pushSubSpans(
       }
     }
 
-    // Fallback to nearest whitespace
     if (splitAt === -1) {
       for (let i = windowEnd; i > cursor + 20; i--) {
         if (/\s/.test(text[i])) {

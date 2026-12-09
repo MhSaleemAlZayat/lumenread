@@ -117,9 +117,17 @@ export function PdfPage({
       canvas.style.width = `${viewport.width}px`;
       canvas.style.height = `${viewport.height}px`;
 
-      context.setTransform(dpr, 0, 0, dpr, 0, 0);
+      // PDF.js positions every glyph by explicit coordinates and requires LTR canvas direction
+      // even when the app UI is in Arabic RTL (<html dir="rtl">).
+      context.direction = 'ltr';
+      context.clearRect(0, 0, canvas.width, canvas.height);
 
-      renderTask = page.render({ canvasContext: context, canvas, viewport });
+      renderTask = page.render({
+        canvasContext: context,
+        canvas,
+        viewport,
+        transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
+      });
       try {
         await renderTask.promise;
       } catch (err) {
@@ -146,6 +154,7 @@ export function PdfPage({
           unscaledViewport.height,
           pageNumber,
           defaultLanguage,
+          unscaledViewport.transform,
         );
 
         extractedRef.current = true;
@@ -173,13 +182,14 @@ export function PdfPage({
   return (
     <div
       ref={containerRef}
+      dir="ltr"
       data-page-number={pageNumber}
       style={{ width: dimensions.width, height: dimensions.height }}
       className="relative mx-auto overflow-hidden rounded-lg bg-white shadow-lg ring-1 ring-slate-800"
     >
       {shouldRender ? (
         <>
-          <canvas ref={canvasRef} className="block" />
+          <canvas ref={canvasRef} dir="ltr" className="block" />
           <div className="pointer-events-none absolute inset-0">
             {sentences.map((sentence) => {
               const isActive = sentence.id === activeSentenceId;
@@ -200,7 +210,7 @@ export function PdfPage({
                     width: `${box.width * 100}%`,
                     height: `${box.height * 100}%`,
                   }}
-                  className={`pointer-events-auto absolute cursor-pointer rounded-sm transition-colors ${
+                  className={`pointer-events-auto absolute cursor-pointer rounded-sm transition-colors focus:outline-none ${
                     isActive
                       ? 'bg-amber-300/45 ring-2 ring-amber-400/80'
                       : isHovered

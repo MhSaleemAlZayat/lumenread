@@ -75,4 +75,31 @@ describe('pdfTextMapper', () => {
       expect(s.text.length).toBeLessThanOrEqual(260);
     }
   });
+
+  it('applies viewport.transform accurately when PDF has a non-zero CropBox offset', () => {
+    // CropBox origin at (36, 36) with viewport size 540x720 => vt = [1, 0, 0, -1, -36, 756]
+    const viewportTransform = [1, 0, 0, -1, -36, 756];
+    const items: RawPdfTextItem[] = [makeItem('Hello CropBox.', 136, 656, 100, 12)];
+
+    const sentences = extractPageSentences(items, 540, 720, 1, 'en', viewportTransform);
+
+    expect(sentences).toHaveLength(1);
+    // vx = 136 - 36 = 100 => 100 / 540
+    expect(sentences[0].boxes[0].x).toBeCloseTo(100 / 540, 3);
+    // vy = 756 - 656 = 100; top = 100 - 12 * 0.88 = 89.44 => 89.44 / 720
+    expect(sentences[0].boxes[0].y).toBeCloseTo((100 - 12 * 0.88) / 720, 3);
+  });
+
+  it('separates headings without periods and paragraphs with vertical gaps', () => {
+    const items: RawPdfTextItem[] = [
+      makeItem("What's New in This Edition", 50, 620, 220, 18),
+      makeItem('For the Tenth Edition, we focused on revisions.', 50, 585, 280, 12),
+    ];
+
+    const sentences = extractPageSentences(items, 600, 800, 1, 'en');
+
+    expect(sentences).toHaveLength(2);
+    expect(sentences[0].text).toBe("What's New in This Edition");
+    expect(sentences[1].text).toBe('For the Tenth Edition, we focused on revisions.');
+  });
 });
