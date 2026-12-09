@@ -41,7 +41,11 @@
     "dimIntensity": "شدة التعتيم",
     "dimLow": "خفيف",
     "dimMedium": "متوسط",
-    "dimHigh": "قوي"
+    "dimHigh": "قوي",
+    "pdfTheme": "مظهر الصفحة",
+    "themeOriginal": "أصلي",
+    "themeSepia": "دافئ",
+    "themeDark": "داكن"
   },
   "player": {
     "play": "تشغيل (Space)",

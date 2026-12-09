@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Focus,
+  Palette,
   RotateCcw,
   ZoomIn,
   ZoomOut,
@@ -15,7 +16,7 @@ import { AudioQueueController } from '../../services/audioQueue';
 import { getReadingProgress, saveReadingProgress } from '../../services/progressApi';
 import { listVoices } from '../../services/ttsApi';
 import type { BookDto } from '../../types/library';
-import type { ReadingProgressDto } from '../../types/progress';
+import type { ReadingProgressDto, ThemeMode } from '../../types/progress';
 import type { PageSentence } from '../../types/reader';
 import type { VoiceDto } from '../../types/tts';
 import { PlayerBar } from '../player/PlayerBar';
@@ -28,6 +29,8 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
 
 interface PdfReaderProps {
   book: BookDto;
+  themeMode: ThemeMode;
+  onThemeModeChange: (mode: ThemeMode) => void;
   onBack: () => void;
 }
 
@@ -35,7 +38,7 @@ const MIN_SCALE = 0.6;
 const MAX_SCALE = 2.4;
 const SCALE_STEP = 0.2;
 
-export function PdfReader({ book, onBack }: PdfReaderProps) {
+export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfReaderProps) {
   const { t } = useTranslation();
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [pageCount, setPageCount] = useState(0);
@@ -473,6 +476,20 @@ export function PdfReader({ book, onBack }: PdfReaderProps) {
               </select>
             )}
           </div>
+
+          <label className="flex items-center gap-1.5 border-s border-slate-700 ps-3 text-xs text-slate-300">
+            <Palette className="h-3.5 w-3.5 text-indigo-400" />
+            <select
+              aria-label={t('reader.pdfTheme')}
+              value={themeMode}
+              onChange={(e) => onThemeModeChange(Number(e.target.value) as ThemeMode)}
+              className="rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
+            >
+              <option value={0}>{t('reader.themeOriginal')}</option>
+              <option value={1}>{t('reader.themeSepia')}</option>
+              <option value={2}>{t('reader.themeDark')}</option>
+            </select>
+          </label>
         </div>
       </div>
 
@@ -501,6 +518,7 @@ export function PdfReader({ book, onBack }: PdfReaderProps) {
                 activeSentenceId={activeSentence?.id ?? null}
                 focusMode={focusMode}
                 focusDimIntensity={focusDimIntensity}
+                themeMode={themeMode}
                 onBecomeVisible={handleVisiblePage}
                 onSentencesExtracted={handleSentencesExtracted}
                 onSelectSentence={handleSelectSentence}

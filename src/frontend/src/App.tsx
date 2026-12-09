@@ -6,11 +6,12 @@ import { LibraryView } from './features/library/LibraryView';
 import { PdfReader } from './features/reader/PdfReader';
 import { getUserPreferences, saveUserPreferences } from './services/progressApi';
 import type { BookDto } from './types/library';
-import type { UserPreferenceDto } from './types/progress';
+import type { ThemeMode, UserPreferenceDto } from './types/progress';
 
 export function App() {
   const { t, i18n } = useTranslation();
   const [activeBook, setActiveBook] = useState<BookDto | null>(null);
+  const [themeMode, setThemeMode] = useState<ThemeMode>(0);
   const prefsRef = useRef<UserPreferenceDto | null>(null);
 
   useEffect(() => {
@@ -18,6 +19,7 @@ export function App() {
     void getUserPreferences(controller.signal)
       .then((prefs) => {
         prefsRef.current = prefs;
+        setThemeMode(prefs.themeMode);
         const serverLang: UiLanguage = prefs.uiLanguage === 1 ? 'ar' : 'en';
         if (i18n.language !== serverLang) {
           applyDocumentDirection(serverLang);
@@ -25,24 +27,38 @@ export function App() {
         }
       })
       .catch(() => {
-        // Keep localStorage language when backend is offline
+        // Keep local defaults when backend is offline
       });
     return () => controller.abort();
   }, [i18n]);
+
+  const persistPreferences = (nextLang: UiLanguage, nextTheme: ThemeMode) => {
+    const current = prefsRef.current;
+    const payload = {
+      uiLanguage: (nextLang === 'ar' ? 1 : 0) as 0 | 1,
+      defaultEnglishVoiceId: current?.defaultEnglishVoiceId ?? null,
+      defaultArabicVoiceId: current?.defaultArabicVoiceId ?? null,
+      defaultSpeed: current?.defaultSpeed ?? 1.0,
+      themeMode: nextTheme,
+    };
+    prefsRef.current = {
+      ...payload,
+      updatedAtUtc: new Date().toISOString(),
+    };
+    void saveUserPreferences(payload);
+  };
 
   const toggleLanguage = () => {
     const next: UiLanguage = i18n.language === 'ar' ? 'en' : 'ar';
     applyDocumentDirection(next);
     void i18n.changeLanguage(next);
+    persistPreferences(next, themeMode);
+  };
 
-    const current = prefsRef.current;
-    void saveUserPreferences({
-      uiLanguage: next === 'ar' ? 1 : 0,
-      defaultEnglishVoiceId: current?.defaultEnglishVoiceId ?? null,
-      defaultArabicVoiceId: current?.defaultArabicVoiceId ?? null,
-      defaultSpeed: current?.defaultSpeed ?? 1.0,
-      themeMode: current?.themeMode ?? 0,
-    });
+  const handleThemeModeChange = (nextTheme: ThemeMode) => {
+    setThemeMode(nextTheme);
+    const currentLang: UiLanguage = i18n.language === 'ar' ? 'ar' : 'en';
+    persistPreferences(currentLang, nextTheme);
   };
 
   return (
@@ -74,7 +90,12 @@ export function App() {
 
       <main>
         {activeBook ? (
-          <PdfReader book={activeBook} onBack={() => setActiveBook(null)} />
+          <PdfReader
+            book={activeBook}
+            themeMode={themeMode}
+            onThemeModeChange={handleThemeModeChange}
+            onBack={() => setActiveBook(null)}
+          />
         ) : (
           <LibraryView onOpenBook={setActiveBook} />
         )}
