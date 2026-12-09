@@ -11,8 +11,10 @@ import {
 import * as pdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { AudioQueueController } from '../../services/audioQueue';
+import { getReadingProgress, saveReadingProgress } from '../../services/progressApi';
 import { listVoices } from '../../services/ttsApi';
 import type { BookDto } from '../../types/library';
+import type { ReadingProgressDto } from '../../types/progress';
 import type { PageSentence } from '../../types/reader';
 import type { VoiceDto } from '../../types/tts';
 import { PlayerBar } from '../player/PlayerBar';
@@ -55,6 +57,15 @@ export function PdfReader({ book, onBack }: PdfReaderProps) {
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const queueRef = useRef<AudioQueueController | null>(null);
+  const pendingResumeRef = useRef<ReadingProgressDto | null>(null);
+  const progressLoadedRef = useRef(false);
+  const latestStateRef = useRef({
+    pageNumber: 1,
+    sentenceIndex: 0,
+    pageCount: 0,
+    voiceId: null as string | null,
+    speed: 1.0,
+  });
 
   const bookLanguage: 'en' | 'ar' = book.detectedLanguage === 1 ? 'ar' : 'en';
 
@@ -75,26 +86,51 @@ export function PdfReader({ book, onBack }: PdfReaderProps) {
     };
   }, []);
 
-  // Load available local Kokoro/Piper voices and default to matching book language
+  // Load available local Kokoro/Piper voices + saved per-book progress & voice/speed
   useEffect(() => {
     const controller = new AbortController();
-    void listVoices(undefined, controller.signal)
-      .then((available) => {
-        setVoices(available);
-        const preferred =
-          available.find((v) => v.language === book.detectedLanguage && v.engine === 1) ??
-          available.find((v) => v.language === book.detectedLanguage) ??
-          available[0] ??
-          null;
-        const voiceId = preferred?.id ?? null;
-        setSelectedVoiceId(voiceId);
-        queueRef.current?.setVoice(voiceId);
-      })
-      .catch(() => {
-        // Voices remain empty; PlayerBar shows guidance
-      });
+    progressLoadedRef.current = false;
+
+    void Promise.allSettled([
+      listVoices(undefined, controller.signal),
+      getReadingProgress(book.id, controller.signal),
+    ]).then(([voicesResult, progressResult]) => {
+      if (controller.signal.aborted) return;
+
+      const available = voicesResult.status === 'fulfilled' ? voicesResult.value : [];
+      const saved = progressResult.status === 'fulfilled' ? progressResult.value : null;
+
+      setVoices(available);
+
+      const savedVoiceValid =
+        saved?.preferredVoiceId &&
+        available.some((v) => v.id === saved.preferredVoiceId)
+          ? saved.preferredVoiceId
+          : null;
+
+      const fallbackVoice =
+        available.find((v) => v.language === book.detectedLanguage && v.engine === 1) ??
+        available.find((v) => v.language === book.detectedLanguage) ??
+        available[0] ??
+        null;
+
+      const resolvedVoiceId = savedVoiceValid ?? fallbackVoice?.id ?? null;
+      setSelectedVoiceId(resolvedVoiceId);
+      queueRef.current?.setVoice(resolvedVoiceId);
+
+      if (saved?.preferredSpeed && saved.preferredSpeed >= 0.5 && saved.preferredSpeed <= 2.5) {
+        setSpeed(saved.preferredSpeed);
+        queueRef.current?.setSpeed(saved.preferredSpeed);
+      }
+
+      if (saved && (saved.pageNumber > 1 || saved.sentenceIndex > 0)) {
+        pendingResumeRef.current = saved;
+      }
+      progressLoadedRef.current = true;
+    });
+
     return () => controller.abort();
-  }, [book.detectedLanguage]);
+  }, [book.id, book.detectedLanguage]);
 
   // Load PDF document
   useEffect(() => {
@@ -153,6 +189,15 @@ export function PdfReader({ book, onBack }: PdfReaderProps) {
 
   const handleSentencesExtracted = useCallback((pageNum: number, sentences: PageSentence[]) => {
     setSentencesByPage((prev) => ({ ...prev, [pageNum]: sentences }));
+
+    const pending = pendingResumeRef.current;
+    if (pending && pending.pageNumber === pageNum) {
+      const target = sentences[pending.sentenceIndex] ?? sentences[0] ?? null;
+      if (target) {
+        setActiveSentence(target);
+      }
+      pendingResumeRef.current = null;
+    }
   }, []);
 
   const handleSelectSentence = useCallback(
@@ -225,6 +270,81 @@ export function PdfReader({ book, onBack }: PdfReaderProps) {
     setCurrentPage(pageNum);
     setPageInput(String(pageNum));
   }, []);
+
+  // Scroll to saved page once PDF pages are mounted
+  useEffect(() => {
+    const pending = pendingResumeRef.current;
+    if (!pdf || loading || !pending || pending.pageNumber <= 1) return;
+
+    const timer = window.setTimeout(() => {
+      jumpToPage(pending.pageNumber);
+    }, 100);
+    return () => window.clearTimeout(timer);
+  }, [pdf, loading, jumpToPage]);
+
+  // Keep latest state ref synced for keepalive flush on unmount/tab close
+  useEffect(() => {
+    latestStateRef.current = {
+      pageNumber: activeSentence?.pageNumber ?? currentPage,
+      sentenceIndex: activeSentence?.sentenceIndex ?? 0,
+      pageCount,
+      voiceId: selectedVoiceId,
+      speed,
+    };
+  }, [activeSentence, currentPage, pageCount, selectedVoiceId, speed]);
+
+  // Debounced auto-save reading progress & per-book voice/speed
+  useEffect(() => {
+    if (!progressLoadedRef.current || pageCount <= 0) return;
+
+    const page = activeSentence?.pageNumber ?? currentPage;
+    const sentenceIdx = activeSentence?.sentenceIndex ?? 0;
+    const percent = Math.min(100, Math.max(0, (page / pageCount) * 100));
+
+    const timer = window.setTimeout(() => {
+      void saveReadingProgress(book.id, {
+        pageNumber: page,
+        sentenceIndex: sentenceIdx,
+        percentComplete: Math.round(percent * 10) / 10,
+        preferredVoiceId: selectedVoiceId,
+        preferredSpeed: speed,
+      });
+    }, 1200);
+
+    return () => window.clearTimeout(timer);
+  }, [book.id, currentPage, pageCount, activeSentence, selectedVoiceId, speed]);
+
+  // Flush reading progress with keepalive when leaving reader or hiding tab
+  useEffect(() => {
+    const flush = () => {
+      const s = latestStateRef.current;
+      if (!progressLoadedRef.current || s.pageCount <= 0) return;
+      const percent = Math.min(100, Math.max(0, (s.pageNumber / s.pageCount) * 100));
+      void saveReadingProgress(
+        book.id,
+        {
+          pageNumber: s.pageNumber,
+          sentenceIndex: s.sentenceIndex,
+          percentComplete: Math.round(percent * 10) / 10,
+          preferredVoiceId: s.voiceId,
+          preferredSpeed: s.speed,
+        },
+        true,
+      );
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+
+    window.addEventListener('beforeunload', flush);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('beforeunload', flush);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      flush();
+    };
+  }, [book.id]);
 
   const pageNumbers = useMemo(
     () => Array.from({ length: pageCount }, (_, i) => i + 1),
