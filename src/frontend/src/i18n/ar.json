@@ -60,7 +60,8 @@
     "englishVoices": "أصوات إنجليزية",
     "arabicVoices": "أصوات عربية",
     "noVoices": "لا توجد أصوات محلية — ضع نماذج Kokoro/Piper داخل مجلد models/.",
-    "buffering": "جاري توليد الصوت..."
+    "buffering": "جاري توليد الصوت...",
+    "eta": "المتبقي {{page}} في الصفحة • {{book}} في الكتاب"
   },
   "sprint": {
     "label": "جلسة تركيز",

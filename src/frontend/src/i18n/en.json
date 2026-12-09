@@ -60,7 +60,8 @@
     "englishVoices": "English Voices",
     "arabicVoices": "Arabic Voices",
     "noVoices": "No local voices found — place Kokoro/Piper ONNX models in models/.",
-    "buffering": "Synthesizing..."
+    "buffering": "Synthesizing...",
+    "eta": "{{page}} left on page • {{book}} left in book"
   },
   "sprint": {
     "label": "Sprint",
