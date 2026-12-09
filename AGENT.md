@@ -226,10 +226,22 @@ All work must follow strict Git hygiene so every branch, commit, and Pull Reques
 ### Pull Request Checklist & Merge Rules
 Every PR description must concisely include:
 1. **Summary (What & Why):** 2–4 bullets describing the slice and which feature it belongs to.
-2. **Layers Touched:** Domain / Application / Infrastructure / Api / Frontend.
-3. **Verification:** Confirmation that `dotnet build`, `dotnet test`, and frontend `npm run build` / `npm run lint` pass (plus screenshots for UI and Arabic RTL changes).
-4. **Follow-ups:** Any intentionally deferred work or next stacked PR.
-- **Merge Strategy:** Use **Squash and Merge** (or **Rebase and Merge** if commits are already clean and atomic).
+2. **Linked Issue:** Reference the GitHub Issue using `Closes #<issue-number>` so merging closes the issue automatically.
+3. **Layers Touched:** Domain / Application / Infrastructure / Api / Frontend.
+4. **Verification:** Confirmation that `dotnet build`, `dotnet test`, and frontend `npm test` / `npm run lint` / `npm run build` pass (plus screenshots for UI and Arabic RTL changes).
+5. **Follow-ups:** Any intentionally deferred work or next stacked PR.
+
+### GitHub CLI (`gh`) Issue & PR Workflow
+Every new bug fix, enhancement, or feature slice MUST follow this end-to-end GitHub workflow (using `gh` CLI):
+1. **Open a GitHub Issue First:** Create a clear issue (`gh issue create --title "..." --body "..." --label "bug|enhancement|docs"`) describing the problem/goal, root cause or requirements, and acceptance criteria.
+2. **Create a Dedicated Branch:** Branch off up-to-date `main` (`git checkout main && git pull && git checkout -b <type>/<scope>-<slug>`). Never commit directly to `main`.
+3. **Implement, Verify & Commit Atomically:** Make small, focused commits following Conventional Commits and verify all tests/builds/lints pass.
+4. **Push Branch & Open Pull Request:**
+   - Push the branch (`git push -u origin <branch>`).
+   - Open a PR via `gh pr create --base main --head <branch> --title "..." --body "Closes #<issue-number> ..."` following the PR Checklist above.
+5. **Merge via GitHub PR (Keep Branch):**
+   - Merge only via GitHub PR (`gh pr merge <pr-number> --merge` or `--squash`) — **NEVER pass `--delete-branch`** so every merged branch is preserved in GitHub history.
+   - Sync local `main` afterward (`git checkout main && git pull origin main`).
 
 ---
 
