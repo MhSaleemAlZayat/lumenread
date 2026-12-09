@@ -138,6 +138,29 @@ PdfTts/
   - Keep ONNX sessions loaded as singletons/pooled instances (never reload models per request).
   - Cache recently synthesized audio chunks in a bounded LRU cache keyed by `SHA256(normalizedText + voiceId + speed)` so replaying or resuming is instant.
   - Return `audio/wav` (or `audio/mpeg`/`audio/ogg`) with proper `Content-Type` and `Cache-Control: no-store` or ETag headers.
+- **Structured Logging & Privacy Constraints:**
+  - Use **Serilog** (`Serilog.AspNetCore`) writing structured logs to Console and daily-rolling local files (`logs/pdftts-.log`, 14-day retention, gitignored).
+  - **Clean Architecture Boundary:** `PdfTts.Domain` MUST NOT reference any logging library. `PdfTts.Application` may only use `Microsoft.Extensions.Logging.Abstractions` (`ILogger<T>`). Serilog configuration lives strictly in `PdfTts.Api`.
+  - **Structured Templates Only:** Always use structured message templates (`logger.LogError(ex, "Failed for {BookId}", id)`); never use string interpolation (`$"..."`) in log calls.
+  - **Strict Privacy Rule:** NEVER log raw PDF text, user notes, or binary audio payloads. Log safe metadata only (`BookId`, `VoiceId`, `Engine`, `TextLength`, `ElapsedMs`, `CacheHit`, `TraceId`).
+  - **Required Log Levels:**
+    - `Critical`: Startup crashes, SQLite unavailability/corruption, unrecoverable ONNX model load failure.
+    - `Error`: Unhandled exceptions (`GlobalExceptionHandler`), TTS synthesis errors, disk I/O failures.
+    - `Warning`: Validation failures, fallback voice routing, slow synthesis (`> 2000ms`), missing optional models.
+    - `Information`: App lifecycle, HTTP request summaries (`UseSerilogRequestLogging`), book upload/delete, TTS model warm-up.
+    - `Debug`: Audio cache hits/misses and detailed per-sentence timings.
+  - **Trace Correlation:** Attach `Activity.Current?.Id ?? httpContext.TraceIdentifier` as `traceId` in both logs and RFC 7807 `ProblemDetails` responses.
+- **Local-First Monitoring & Health Checks:**
+  - Expose ASP.NET Core Health Checks:
+    - `GET /health/live` (liveness: process is up).
+    - `GET /health/ready` (readiness: SQLite, local storage folder, and loaded TTS engines).
+  - Emit native .NET metrics via `System.Diagnostics.Metrics.Meter("PdfTts.Api")` (works locally with `dotnet-counters` and OpenTelemetry without requiring external cloud services):
+    - `pdftts.tts.synthesis.duration` (Histogram, ms, tagged by `engine`, `language`, `cache_hit`)
+    - `pdftts.tts.synthesis.errors` (Counter, tagged by `engine`, `error_type`)
+    - `pdftts.tts.cache.hits` / `pdftts.tts.cache.misses` (Counter)
+    - `pdftts.library.books.uploaded` (Counter)
+    - `pdftts.http.unhandled_exceptions` (Counter)
+  - Keep monitoring 100% local by default; any optional OTLP exporter (e.g., local Aspire Dashboard) must be opt-in via configuration.
 
 ### Frontend (React + TypeScript + Vite)
 - **Strict TypeScript:** `"strict": true` in `tsconfig.json`. No `any` types in application code.

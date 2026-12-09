@@ -19,13 +19,15 @@ npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
 
-# Local AI / TTS Models & Audio Cache
+# Local AI / TTS Models, Logs & Audio Cache
 *.onnx
 *.onnx.json
 *.bin
 models/
 Models/
 audio-cache/
+logs/
+*.log
 
 # Local Database & User PDF Storage
 *.db
