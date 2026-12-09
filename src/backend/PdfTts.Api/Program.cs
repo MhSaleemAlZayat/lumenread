@@ -62,6 +62,7 @@ app.MapGet("/health", () => Results.Ok(new
 .WithName("HealthCheck");
 
 app.MapLibraryEndpoints();
+app.MapTtsEndpoints();
 
 app.Run();
 
