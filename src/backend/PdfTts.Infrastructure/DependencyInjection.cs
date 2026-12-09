@@ -1,14 +1,18 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using PdfTts.Application.Abstractions.Language;
 using PdfTts.Application.Abstractions.Observability;
 using PdfTts.Application.Abstractions.Persistence;
 using PdfTts.Application.Abstractions.Storage;
+using PdfTts.Application.Abstractions.Tts;
 using PdfTts.Infrastructure.HealthChecks;
+using PdfTts.Infrastructure.Language;
 using PdfTts.Infrastructure.Observability;
 using PdfTts.Infrastructure.Persistence;
 using PdfTts.Infrastructure.Persistence.Repositories;
 using PdfTts.Infrastructure.Storage;
+using PdfTts.Infrastructure.Tts;
 
 namespace PdfTts.Infrastructure;
 
@@ -34,13 +38,33 @@ public static class DependencyInjection
             }
         });
 
+        services.Configure<PiperOptions>(options =>
+        {
+            var execPath = configuration[$"{PiperOptions.SectionName}:ExecutablePath"];
+            if (!string.IsNullOrWhiteSpace(execPath))
+            {
+                options.ExecutablePath = execPath;
+            }
+
+            var modelsDir = configuration[$"{PiperOptions.SectionName}:ModelsDirectory"];
+            if (!string.IsNullOrWhiteSpace(modelsDir))
+            {
+                options.ModelsDirectory = modelsDir;
+            }
+        });
+
         services.AddScoped<IBookRepository, BookRepository>();
         services.AddSingleton<IFileStorageService, LocalFileStorageService>();
         services.AddSingleton<IAppMetrics, AppMetrics>();
+        services.AddSingleton<ILanguageDetector, UnicodeLanguageDetector>();
+        services.AddSingleton<IAudioCacheService>(_ => new AudioCacheService(maxEntries: 100));
+        services.AddSingleton<ITtsEngine, PiperTtsEngine>();
+        services.AddSingleton<ITtsEngineRouter, TtsEngineRouter>();
 
         services.AddHealthChecks()
             .AddCheck<DatabaseHealthCheck>("sqlite", tags: ["ready"])
-            .AddCheck<StorageHealthCheck>("local-storage", tags: ["ready"]);
+            .AddCheck<StorageHealthCheck>("local-storage", tags: ["ready"])
+            .AddCheck<TtsHealthCheck>("tts-engines", tags: ["ready"]);
 
         return services;
     }
