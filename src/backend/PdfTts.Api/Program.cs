@@ -1,6 +1,10 @@
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using PdfTts.Api.Endpoints;
 using PdfTts.Api.Middleware;
+using PdfTts.Application;
+using PdfTts.Domain.Entities;
 using PdfTts.Infrastructure;
 using PdfTts.Infrastructure.Persistence;
 using Serilog;
@@ -13,7 +17,12 @@ builder.Host.UseSerilog((context, services, configuration) =>
         .ReadFrom.Services(services)
         .Enrich.FromLogContext());
 
+builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.Configure<FormOptions>(options =>
+{
+    options.MultipartBodyLengthLimit = Book.MaxFileSizeBytes + (1024 * 1024);
+});
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services
@@ -51,6 +60,8 @@ app.MapGet("/health", () => Results.Ok(new
     timestampUtc = DateTimeOffset.UtcNow
 }))
 .WithName("HealthCheck");
+
+app.MapLibraryEndpoints();
 
 app.Run();
 
