@@ -1,0 +1,27 @@
+{
+  "app": {
+    "title": "قارئ الكتب الصوتي",
+    "subtitle": "مساعد قراءة محلي ثنائي اللغة للكتب الإلكترونية",
+    "switchLanguage": "English"
+  },
+  "library": {
+    "heading": "مكتبتك",
+    "uploadCta": "اسحب كتاب PDF هنا أو اضغط للاختيار",
+    "uploadHint": "ملفات PDF حتى 150 ميجابايت — تُحفظ محلياً بالكامل",
+    "uploading": "جاري الرفع...",
+    "bookLanguage": "لغة الكتاب",
+    "langEn": "الإنجليزية",
+    "langAr": "العربية",
+    "empty": "لا توجد كتب بعد. ارفع ملف PDF لتبدأ القراءة.",
+    "open": "قراءة",
+    "delete": "حذف",
+    "confirmDeleteTitle": "حذف الكتاب؟",
+    "confirmDeleteBody": "سيؤدي هذا إلى حذف \"{{title}}\" نهائياً من مكتبتك المحلية.",
+    "cancel": "إلغاء",
+    "pages": "{{count}} صفحة",
+    "errorLoad": "تعذر تحميل المكتبة. تأكد من تشغيل الخادم المحلي.",
+    "errorUpload": "فشل رفع ملف PDF.",
+    "errorOnlyPdf": "ملفات PDF فقط مدعومة.",
+    "readerComingSoon": "تم اختيار \"{{title}}\" — عارض PDF والتظليل المتزامن في الميزة 02."
+  }
+}
