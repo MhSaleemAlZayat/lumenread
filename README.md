@@ -60,20 +60,19 @@ LumenRead/
 - [.NET 10 SDK](https://dotnet.microsoft.com/download) (or newer)
 - [Node.js 20+](https://nodejs.org/)
 
-### 1. Run the Backend (.NET 10)
-```bash
-dotnet restore PdfTts.slnx
-dotnet run --project src/backend/PdfTts.Api --urls http://localhost:5000
-```
-
-### 2. Run the Frontend (React + Vite)
+### 1. Install Frontend Dependencies (first time only)
 ```bash
 cd src/frontend
 npm install
-npm run dev
+cd ../..
 ```
 
-Open **http://localhost:5173/** in your browser.
+### 2. Run LumenRead (Visual Studio or CLI — Auto-Starts Frontend!)
+Open `PdfTts.slnx` in **Visual Studio** and press **F5** (with `PdfTts.Api` as startup project), or run:
+```bash
+dotnet run --project src/backend/PdfTts.Api
+```
+ASP.NET Core (`SpaProxy`) automatically starts the Vite React frontend (`http://localhost:5173`), proxies `/api` to `http://localhost:5000`, and opens your browser. In published builds (`dotnet publish`), the compiled React SPA is served directly from `wwwroot/`.
 
 ### 3. Local Voice Models (`models/`, gitignored)
 Place your local ONNX models in the repository root `models/` folder (auto-discovered on startup):
