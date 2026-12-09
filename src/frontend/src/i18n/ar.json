@@ -61,5 +61,15 @@
     "arabicVoices": "أصوات عربية",
     "noVoices": "لا توجد أصوات محلية — ضع نماذج Kokoro/Piper داخل مجلد models/.",
     "buffering": "جاري توليد الصوت..."
+  },
+  "sprint": {
+    "label": "جلسة تركيز",
+    "startLabel": "بدء مؤقت جلسة القراءة",
+    "minutes": "{{count}} دقيقة",
+    "finishingSentence": "إنهاء الجملة الحالية...",
+    "stop": "إلغاء مؤقت الجلسة",
+    "completeMessage": "انتهت جلسة القراءة — خذ استراحة 5 دقائق أو واصل القراءة.",
+    "continue": "متابعة",
+    "dismiss": "إغلاق"
   }
 }

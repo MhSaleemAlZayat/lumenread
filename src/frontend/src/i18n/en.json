@@ -61,5 +61,15 @@
     "arabicVoices": "Arabic Voices",
     "noVoices": "No local voices found — place Kokoro/Piper ONNX models in models/.",
     "buffering": "Synthesizing..."
+  },
+  "sprint": {
+    "label": "Sprint",
+    "startLabel": "Start reading sprint timer",
+    "minutes": "{{count}} min",
+    "finishingSentence": "Finishing sentence...",
+    "stop": "Cancel sprint timer",
+    "completeMessage": "Reading sprint complete — take a 5-minute break or keep reading.",
+    "continue": "Continue",
+    "dismiss": "Dismiss"
   }
 }
