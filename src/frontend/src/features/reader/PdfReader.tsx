@@ -24,6 +24,7 @@ import type { PageSentence } from '../../types/reader';
 import type { VoiceDto } from '../../types/tts';
 import { PlayerBar } from '../player/PlayerBar';
 import { PdfPage, type FocusDimIntensity } from './PdfPage';
+import { SprintTimer } from './SprintTimer';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/build/pdf.worker.min.mjs',
@@ -65,6 +66,7 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
   const [focusDimIntensity, setFocusDimIntensity] = useState<FocusDimIntensity>('medium');
   const [skipHeaders, setSkipHeaders] = useState(true);
   const [contextRewind, setContextRewind] = useState(true);
+  const [sprintDoneBanner, setSprintDoneBanner] = useState(false);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const queueRef = useRef<AudioQueueController | null>(null);
@@ -250,6 +252,17 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
   const handleVoiceChange = useCallback((voiceId: string) => {
     setSelectedVoiceId(voiceId);
     queueRef.current?.setVoice(voiceId);
+  }, []);
+
+  const handleSprintExpired = useCallback(() => {
+    queueRef.current?.requestPauseAfterCurrentSentence(() => {
+      setSprintDoneBanner(true);
+    });
+  }, []);
+
+  const handleCancelPendingPause = useCallback(() => {
+    queueRef.current?.cancelPendingGracefulPause();
+    setSprintDoneBanner(false);
   }, []);
 
   // Keyboard shortcuts: Space (Play/Pause), Left/Right (Prev/Next sentence), [ / ] (Speed)
@@ -545,6 +558,13 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
             <History className="h-3.5 w-3.5" />
             <span>{t('reader.contextRewind')}</span>
           </button>
+
+          <div className="border-s border-slate-700 ps-3">
+            <SprintTimer
+              onSprintExpired={handleSprintExpired}
+              onCancelPendingPause={handleCancelPendingPause}
+            />
+          </div>
         </div>
       </div>
 
@@ -583,6 +603,33 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
           </div>
         )}
       </div>
+
+      {sprintDoneBanner && (
+        <div className="border-t border-violet-700/60 bg-violet-950/80 px-4 py-2.5 text-sm text-violet-100">
+          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3">
+            <span>{t('sprint.completeMessage')}</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSprintDoneBanner(false);
+                  queueRef.current?.togglePlayPause();
+                }}
+                className="rounded-lg bg-violet-600 px-3 py-1 text-xs font-medium text-white transition hover:bg-violet-500"
+              >
+                {t('sprint.continue')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSprintDoneBanner(false)}
+                className="rounded-lg border border-violet-700 px-3 py-1 text-xs font-medium text-violet-200 transition hover:bg-violet-900"
+              >
+                {t('sprint.dismiss')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <PlayerBar
         voices={voices}
