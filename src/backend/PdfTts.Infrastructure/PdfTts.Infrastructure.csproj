@@ -4,7 +4,7 @@
     <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.14" />
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="10.0.0" />
     <PackageReference Include="Microsoft.Extensions.Options" Version="10.0.0" />
-    <PackageReference Include="org.k2fsa.sherpa.onnx" Version="2.0.3" />
+    <PackageReference Include="org.k2fsa.sherpa.onnx" Version="1.12.40" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\PdfTts.Application\PdfTts.Application.csproj" />

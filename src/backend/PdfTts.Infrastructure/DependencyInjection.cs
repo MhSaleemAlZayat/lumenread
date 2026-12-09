@@ -41,31 +41,31 @@ public static class DependencyInjection
         services.Configure<PiperOptions>(options =>
         {
             var execPath = configuration[$"{PiperOptions.SectionName}:ExecutablePath"];
-            if (!string.IsNullOrWhiteSpace(execPath))
-            {
-                options.ExecutablePath = execPath;
-            }
+            options.ExecutablePath = ResolvePathOrFallbackToAncestor(
+                string.IsNullOrWhiteSpace(execPath) ? options.ExecutablePath : execPath);
 
             var modelsDir = configuration[$"{PiperOptions.SectionName}:ModelsDirectory"];
-            if (!string.IsNullOrWhiteSpace(modelsDir))
-            {
-                options.ModelsDirectory = modelsDir;
-            }
+            options.ModelsDirectory = ResolvePathOrFallbackToAncestor(
+                string.IsNullOrWhiteSpace(modelsDir) ? options.ModelsDirectory : modelsDir);
         });
 
         services.Configure<KokoroOptions>(options =>
         {
             var modelPath = configuration[$"{KokoroOptions.SectionName}:ModelPath"];
-            if (!string.IsNullOrWhiteSpace(modelPath)) options.ModelPath = modelPath;
+            options.ModelPath = ResolvePathOrFallbackToAncestor(
+                string.IsNullOrWhiteSpace(modelPath) ? options.ModelPath : modelPath);
 
             var voicesPath = configuration[$"{KokoroOptions.SectionName}:VoicesPath"];
-            if (!string.IsNullOrWhiteSpace(voicesPath)) options.VoicesPath = voicesPath;
+            options.VoicesPath = ResolvePathOrFallbackToAncestor(
+                string.IsNullOrWhiteSpace(voicesPath) ? options.VoicesPath : voicesPath);
 
             var tokensPath = configuration[$"{KokoroOptions.SectionName}:TokensPath"];
-            if (!string.IsNullOrWhiteSpace(tokensPath)) options.TokensPath = tokensPath;
+            options.TokensPath = ResolvePathOrFallbackToAncestor(
+                string.IsNullOrWhiteSpace(tokensPath) ? options.TokensPath : tokensPath);
 
             var dataDir = configuration[$"{KokoroOptions.SectionName}:DataDir"];
-            if (!string.IsNullOrWhiteSpace(dataDir)) options.DataDir = dataDir;
+            options.DataDir = ResolvePathOrFallbackToAncestor(
+                string.IsNullOrWhiteSpace(dataDir) ? options.DataDir : dataDir);
         });
 
         services.AddScoped<IBookRepository, BookRepository>();
@@ -105,5 +105,26 @@ public static class DependencyInjection
         {
             Directory.CreateDirectory(directory);
         }
+    }
+
+    private static string ResolvePathOrFallbackToAncestor(string configuredPath)
+    {
+        if (Path.IsPathRooted(configuredPath) || File.Exists(configuredPath) || Directory.Exists(configuredPath))
+        {
+            return configuredPath;
+        }
+
+        var current = new DirectoryInfo(Directory.GetCurrentDirectory());
+        for (var depth = 0; depth < 5 && current is not null; depth++)
+        {
+            var candidate = Path.Combine(current.FullName, configuredPath);
+            if (File.Exists(candidate) || Directory.Exists(candidate))
+            {
+                return candidate;
+            }
+            current = current.Parent;
+        }
+
+        return configuredPath;
     }
 }
