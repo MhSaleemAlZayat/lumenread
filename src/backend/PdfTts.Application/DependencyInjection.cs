@@ -1,5 +1,6 @@
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
+using PdfTts.Application.Features.Bookmarks;
 using PdfTts.Application.Features.Library;
 using PdfTts.Application.Features.Progress;
 using PdfTts.Application.Features.Tts;
@@ -31,6 +32,10 @@ public static class DependencyInjection
         services.AddScoped<SaveReadingProgressHandler>();
         services.AddScoped<GetUserPreferenceHandler>();
         services.AddScoped<SaveUserPreferenceHandler>();
+
+        // Bookmarks & Highlights (handlers registered once Infrastructure repo is wired in Slice 2)
+        services.AddScoped<IValidator<CreateBookmarkCommand>, CreateBookmarkValidator>();
+        services.AddScoped<IValidator<UpdateBookmarkCommand>, UpdateBookmarkValidator>();
 
         return services;
     }
