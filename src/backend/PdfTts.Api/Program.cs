@@ -64,6 +64,7 @@ app.MapGet("/health", () => Results.Ok(new
 app.MapLibraryEndpoints();
 app.MapTtsEndpoints();
 app.MapProgressEndpoints();
+app.MapBookmarkEndpoints();
 
 app.Run();
 

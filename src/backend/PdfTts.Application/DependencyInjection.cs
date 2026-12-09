@@ -33,9 +33,13 @@ public static class DependencyInjection
         services.AddScoped<GetUserPreferenceHandler>();
         services.AddScoped<SaveUserPreferenceHandler>();
 
-        // Bookmarks & Highlights (handlers registered once Infrastructure repo is wired in Slice 2)
+        // Bookmarks & Highlights
         services.AddScoped<IValidator<CreateBookmarkCommand>, CreateBookmarkValidator>();
         services.AddScoped<IValidator<UpdateBookmarkCommand>, UpdateBookmarkValidator>();
+        services.AddScoped<ListBookmarksHandler>();
+        services.AddScoped<CreateBookmarkHandler>();
+        services.AddScoped<UpdateBookmarkHandler>();
+        services.AddScoped<DeleteBookmarkHandler>();
 
         return services;
     }

@@ -8,6 +8,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Book> Books => Set<Book>();
     public DbSet<ReadingProgress> ReadingProgresses => Set<ReadingProgress>();
     public DbSet<UserPreference> UserPreferences => Set<UserPreference>();
+    public DbSet<Bookmark> Bookmarks => Set<Bookmark>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -44,6 +45,31 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
                 "ThemeMode" TEXT NOT NULL,
                 "UpdatedAtUtc" TEXT NOT NULL
             );
+            """,
+            ct);
+
+        await Database.ExecuteSqlRawAsync(
+            """
+            CREATE TABLE IF NOT EXISTS "Bookmarks" (
+                "Id" TEXT NOT NULL CONSTRAINT "PK_Bookmarks" PRIMARY KEY,
+                "BookId" TEXT NOT NULL,
+                "PageNumber" INTEGER NOT NULL,
+                "SentenceIndex" INTEGER NOT NULL,
+                "TextSnippet" TEXT NOT NULL,
+                "Kind" TEXT NOT NULL,
+                "Color" TEXT NOT NULL,
+                "Note" TEXT NULL,
+                "CreatedAtUtc" TEXT NOT NULL,
+                "UpdatedAtUtc" TEXT NOT NULL,
+                CONSTRAINT "FK_Bookmarks_Books_BookId" FOREIGN KEY ("BookId") REFERENCES "Books" ("Id") ON DELETE CASCADE
+            );
+            """,
+            ct);
+
+        await Database.ExecuteSqlRawAsync(
+            """
+            CREATE INDEX IF NOT EXISTS "IX_Bookmarks_BookId_PageNumber_SentenceIndex"
+            ON "Bookmarks" ("BookId", "PageNumber", "SentenceIndex");
             """,
             ct);
     }
