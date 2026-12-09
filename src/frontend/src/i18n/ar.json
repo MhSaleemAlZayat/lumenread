@@ -45,7 +45,9 @@
     "pdfTheme": "مظهر الصفحة",
     "themeOriginal": "أصلي",
     "themeSepia": "دافئ",
-    "themeDark": "داكن"
+    "themeDark": "داكن",
+    "skipHeaders": "تخطي الترويسات",
+    "skipHeadersTooltip": "تخطي الترويسات والتذييلات وأرقام الصفحات تلقائياً أثناء القراءة"
   },
   "player": {
     "play": "تشغيل (Space)",

@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  Filter,
   Focus,
   Palette,
   RotateCcw,
@@ -14,6 +15,7 @@ import * as pdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { AudioQueueController } from '../../services/audioQueue';
 import { getReadingProgress, saveReadingProgress } from '../../services/progressApi';
+import { computeSkippedSentenceIds } from '../../services/smartTextFilter';
 import { listVoices } from '../../services/ttsApi';
 import type { BookDto } from '../../types/library';
 import type { ReadingProgressDto, ThemeMode } from '../../types/progress';
@@ -60,6 +62,7 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
   const [playerError, setPlayerError] = useState<string | null>(null);
   const [focusMode, setFocusMode] = useState(false);
   const [focusDimIntensity, setFocusDimIntensity] = useState<FocusDimIntensity>('medium');
+  const [skipHeaders, setSkipHeaders] = useState(true);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const queueRef = useRef<AudioQueueController | null>(null);
@@ -182,12 +185,18 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
     };
   }, [book.id, t]);
 
+  const skippedSentenceIds = useMemo(
+    () => (skipHeaders ? computeSkippedSentenceIds(sentencesByPage) : new Set<string>()),
+    [skipHeaders, sentencesByPage],
+  );
+
   const orderedSentences = useMemo(() => {
     const pages = Object.keys(sentencesByPage)
       .map(Number)
       .sort((a, b) => a - b);
-    return pages.flatMap((p) => sentencesByPage[p] ?? []);
-  }, [sentencesByPage]);
+    const all = pages.flatMap((p) => sentencesByPage[p] ?? []);
+    return skipHeaders ? all.filter((s) => !skippedSentenceIds.has(s.id)) : all;
+  }, [sentencesByPage, skipHeaders, skippedSentenceIds]);
 
   useEffect(() => {
     queueRef.current?.setSentences(orderedSentences);
@@ -209,11 +218,20 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
   const handleSelectSentence = useCallback(
     (sentence: PageSentence) => {
       setActiveSentence(sentence);
-      if (selectedVoiceId) {
-        void queueRef.current?.playFromSentence(sentence.id);
+      if (!selectedVoiceId) return;
+      if (skipHeaders && skippedSentenceIds.has(sentence.id)) {
+        // User explicitly clicked a skipped header/footer: temporarily include it in the queue
+        const allPages = Object.keys(sentencesByPage)
+          .map(Number)
+          .sort((a, b) => a - b);
+        const withClicked = allPages
+          .flatMap((p) => sentencesByPage[p] ?? [])
+          .filter((s) => s.id === sentence.id || !skippedSentenceIds.has(s.id));
+        queueRef.current?.setSentences(withClicked);
       }
+      void queueRef.current?.playFromSentence(sentence.id);
     },
-    [selectedVoiceId],
+    [selectedVoiceId, skipHeaders, skippedSentenceIds, sentencesByPage],
   );
 
   const handleSpeedChange = useCallback((nextSpeed: number) => {
@@ -490,6 +508,21 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
               <option value={2}>{t('reader.themeDark')}</option>
             </select>
           </label>
+
+          <button
+            type="button"
+            onClick={() => setSkipHeaders((prev) => !prev)}
+            aria-pressed={skipHeaders}
+            title={t('reader.skipHeadersTooltip')}
+            className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+              skipHeaders
+                ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200'
+                : 'border-slate-700 bg-slate-800 text-slate-400 hover:border-slate-600'
+            }`}
+          >
+            <Filter className="h-3.5 w-3.5" />
+            <span>{t('reader.skipHeaders')}</span>
+          </button>
         </div>
       </div>
 
@@ -519,6 +552,7 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
                 focusMode={focusMode}
                 focusDimIntensity={focusDimIntensity}
                 themeMode={themeMode}
+                skippedSentenceIds={skippedSentenceIds}
                 onBecomeVisible={handleVisiblePage}
                 onSentencesExtracted={handleSentencesExtracted}
                 onSelectSentence={handleSelectSentence}

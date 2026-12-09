@@ -29,6 +29,7 @@ interface PdfPageProps {
   focusMode: boolean;
   focusDimIntensity: FocusDimIntensity;
   themeMode: ThemeMode;
+  skippedSentenceIds?: Set<string>;
   onBecomeVisible?: (pageNumber: number) => void;
   onSentencesExtracted?: (pageNumber: number, sentences: PageSentence[]) => void;
   onSelectSentence?: (sentence: PageSentence) => void;
@@ -56,6 +57,7 @@ export function PdfPage({
   focusMode,
   focusDimIntensity,
   themeMode,
+  skippedSentenceIds,
   onBecomeVisible,
   onSentencesExtracted,
   onSelectSentence,
@@ -259,6 +261,7 @@ export function PdfPage({
             {sentences.map((sentence) => {
               const isActive = sentence.id === activeSentenceId;
               const isHovered = sentence.id === hoveredSentenceId;
+              const isSkipped = skippedSentenceIds?.has(sentence.id) ?? false;
 
               return sentence.boxes.map((box, boxIdx) => (
                 <button
@@ -279,7 +282,9 @@ export function PdfPage({
                     isActive
                       ? 'bg-amber-300/45 ring-2 ring-amber-400/80'
                       : isHovered
-                        ? 'bg-indigo-400/20'
+                        ? isSkipped
+                          ? 'bg-slate-400/15 ring-1 ring-dashed ring-slate-400/60'
+                          : 'bg-indigo-400/20'
                         : 'bg-transparent'
                   }`}
                 />

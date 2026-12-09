@@ -45,7 +45,9 @@
     "pdfTheme": "PDF Theme",
     "themeOriginal": "Original",
     "themeSepia": "Sepia",
-    "themeDark": "Dark"
+    "themeDark": "Dark",
+    "skipHeaders": "Skip headers",
+    "skipHeadersTooltip": "Automatically skip repeating headers, footers, and page numbers"
   },
   "player": {
     "play": "Play (Space)",
