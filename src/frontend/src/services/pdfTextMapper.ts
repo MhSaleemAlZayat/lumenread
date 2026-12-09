@@ -26,11 +26,12 @@ interface PositionedFragment {
   text: string;
   box: BoundingBox;
   lineIndex: number;
+  language: 'en' | 'ar';
   startsNewBlock: boolean;
 }
 
 interface IndexedChar {
-  box: BoundingBox;
+  box: BoundingBox | null;
   lineIndex: number;
 }
 
@@ -184,6 +185,7 @@ export function extractPageSentences(
         text: item.text,
         box: item.box,
         lineIndex,
+        language: lineLang,
         startsNewBlock: startsNewBlock && itemIdx === 0,
       });
     });
@@ -224,13 +226,23 @@ export function extractPageSentences(
           charMap.pop();
         } else if (!blockText.endsWith(' ')) {
           blockText += ' ';
-          charMap.push({ box: frag.box, lineIndex: frag.lineIndex });
+          charMap.push({ box: null, lineIndex: frag.lineIndex });
         }
       }
 
-      for (let c = 0; c < trimmed.length; c++) {
+      const len = trimmed.length;
+      const charWidth = len > 0 ? frag.box.width / len : frag.box.width;
+
+      for (let c = 0; c < len; c++) {
+        const visualSlot = frag.language === 'ar' ? len - 1 - c : c;
+        const charBox: BoundingBox = {
+          x: frag.box.x + visualSlot * charWidth,
+          y: frag.box.y,
+          width: charWidth,
+          height: frag.box.height,
+        };
         blockText += trimmed[c];
-        charMap.push({ box: frag.box, lineIndex: frag.lineIndex });
+        charMap.push({ box: charBox, lineIndex: frag.lineIndex });
       }
     }
 
@@ -367,6 +379,7 @@ function mergeBoxesByLine(chars: IndexedChar[]): BoundingBox[] {
   const byLine = new Map<number, BoundingBox>();
 
   for (const item of chars) {
+    if (!item.box) continue;
     const existing = byLine.get(item.lineIndex);
     if (!existing) {
       byLine.set(item.lineIndex, { ...item.box });

@@ -102,4 +102,28 @@ describe('pdfTextMapper', () => {
     expect(sentences[0].text).toBe("What's New in This Edition");
     expect(sentences[1].text).toBe('For the Tenth Edition, we focused on revisions.');
   });
+
+  it('slices bounding boxes proportionally so sentences sharing a line never overlap', () => {
+    const items: RawPdfTextItem[] = [
+      makeItem('Up until now, you have seen many primitives. I assume', 60, 700, 480, 12),
+      makeItem('that you understand async as well. I recommend reading.', 60, 682, 480, 12),
+    ];
+
+    const sentences = extractPageSentences(items, 600, 800, 1, 'en');
+
+    expect(sentences).toHaveLength(3);
+    expect(sentences[0].text).toBe('Up until now, you have seen many primitives.');
+    expect(sentences[1].text).toBe('I assume that you understand async as well.');
+    expect(sentences[2].text).toBe('I recommend reading.');
+
+    // Sentence 0 ends before Sentence 1 starts on line 1 (non-overlapping X range)
+    const s0EndX = sentences[0].boxes[0].x + sentences[0].boxes[0].width;
+    const s1Line1StartX = sentences[1].boxes[0].x;
+    expect(s0EndX).toBeLessThanOrEqual(s1Line1StartX + 0.001);
+
+    // Sentence 1 ends on line 2 before Sentence 2 starts on line 2
+    const s1Line2EndX = sentences[1].boxes[1].x + sentences[1].boxes[1].width;
+    const s2StartX = sentences[2].boxes[0].x;
+    expect(s1Line2EndX).toBeLessThanOrEqual(s2StartX + 0.001);
+  });
 });
