@@ -26,6 +26,7 @@ export function LibraryView({ onOpenBook }: LibraryViewProps) {
   );
   const [isDragging, setIsDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadErrorKey, setLoadErrorKey] = useState<string | null>(null);
   const [bookToDelete, setBookToDelete] = useState<BookDto | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -33,16 +34,17 @@ export function LibraryView({ onOpenBook }: LibraryViewProps) {
   const loadBooks = useCallback(async (signal?: AbortSignal) => {
     try {
       setError(null);
+      setLoadErrorKey(null);
       const data = await listBooks(signal);
       setBooks(data);
     } catch (err) {
       if ((err as Error).name !== 'AbortError') {
-        setError(t('library.errorLoad'));
+        setLoadErrorKey('library.errorLoad');
       }
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -139,9 +141,9 @@ export function LibraryView({ onOpenBook }: LibraryViewProps) {
         <p className="mt-1 text-xs text-slate-400">{t('library.uploadHint')}</p>
       </div>
 
-      {error && (
+      {(error || loadErrorKey) && (
         <div className="mt-4 rounded-xl border border-rose-800 bg-rose-950/50 px-4 py-3 text-sm text-rose-200">
-          {error}
+          {error ?? (loadErrorKey ? t(loadErrorKey) : '')}
         </div>
       )}
 

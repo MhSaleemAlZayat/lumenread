@@ -62,7 +62,7 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
   const [scale, setScale] = useState(1.2);
   const [baseSize, setBaseSize] = useState({ width: 612, height: 792 });
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [errorKey, setErrorKey] = useState<string | null>(null);
 
   const [sentencesByPage, setSentencesByPage] = useState<Record<number, PageSentence[]>>({});
   const [activeSentence, setActiveSentence] = useState<PageSentence | null>(null);
@@ -231,7 +231,7 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
     let cancelled = false;
 
     setLoading(true);
-    setError(null);
+    setErrorKey(null);
     setSentencesByPage({});
     setActiveSentence(null);
     queueRef.current?.stop();
@@ -259,7 +259,7 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
       })
       .catch(() => {
         if (!cancelled) {
-          setError(t('reader.errorLoadPdf'));
+          setErrorKey('reader.errorLoadPdf');
           setLoading(false);
         }
       });
@@ -268,7 +268,7 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
       cancelled = true;
       void loadingTask.destroy();
     };
-  }, [book.id, t]);
+  }, [book.id]);
 
   const skippedSentenceIds = useMemo(
     () => (skipHeaders ? computeSkippedSentenceIds(sentencesByPage) : new Set<string>()),
@@ -849,9 +849,9 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
             <p className="mt-16 text-center text-sm text-slate-400">{t('reader.loadingPdf')}</p>
           )}
 
-          {error && (
+          {errorKey && (
             <div className="mx-auto mt-8 max-w-md rounded-xl border border-rose-800 bg-rose-950/50 px-4 py-3 text-center text-sm text-rose-200">
-              {error}
+              {t(errorKey)}
             </div>
           )}
 
