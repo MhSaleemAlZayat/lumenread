@@ -388,6 +388,13 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
       } else if (e.key === 'h' || e.key === 'H') {
         e.preventDefault();
         void handleSaveCurrentSentence(1);
+      } else if (e.key === 'PageDown' || e.key === 'PageUp') {
+        const container = scrollContainerRef.current;
+        if (container && document.activeElement !== container) {
+          e.preventDefault();
+          const delta = container.clientHeight * 0.85 * (e.key === 'PageDown' ? 1 : -1);
+          container.scrollBy({ top: delta, behavior: 'smooth' });
+        }
       }
     };
 
@@ -409,11 +416,57 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
     [pageCount],
   );
 
-  const handleVisiblePage = useCallback((pageNum: number) => {
-    if (isAnchoringRef.current) return;
-    setCurrentPage(pageNum);
-    setPageInput(String(pageNum));
-  }, []);
+  // Track current visible page accurately at any zoom level via scroll anchor
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container || !pdf || loading) return;
+
+    let rafId: number | null = null;
+
+    const updateCurrentPageFromScroll = () => {
+      rafId = null;
+      if (isAnchoringRef.current) return;
+
+      const containerRect = container.getBoundingClientRect();
+      const anchorY = containerRect.top + containerRect.height * 0.35;
+      const pageEls = container.querySelectorAll<HTMLElement>('[data-page-number]');
+
+      let bestPage = 1;
+      let bestDistance = Number.POSITIVE_INFINITY;
+
+      for (const el of pageEls) {
+        const rect = el.getBoundingClientRect();
+        if (rect.top <= anchorY && rect.bottom >= anchorY) {
+          bestPage = Number(el.dataset.pageNumber) || 1;
+          break;
+        }
+        const distance = Math.min(Math.abs(rect.top - anchorY), Math.abs(rect.bottom - anchorY));
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          bestPage = Number(el.dataset.pageNumber) || 1;
+        }
+      }
+
+      setCurrentPage((prev) => {
+        if (prev !== bestPage) {
+          setPageInput(String(bestPage));
+          return bestPage;
+        }
+        return prev;
+      });
+    };
+
+    const onScroll = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(updateCurrentPageFromScroll);
+    };
+
+    container.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      container.removeEventListener('scroll', onScroll);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, [pdf, loading]);
 
   const anchorToCurrentPosition = useCallback(() => {
     const container = scrollContainerRef.current;
@@ -636,11 +689,13 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
   });
 
   const readingEta = useMemo(() => {
-    if (pageCount <= 0 || orderedSentences.length === 0) return null;
+    if (pageCount <= 0) return null;
+    const activeOnCurrentPage =
+      activeSentence && activeSentence.pageNumber === currentPage ? activeSentence.id : null;
     return estimateReadingEta(
       orderedSentences,
-      activeSentence?.id ?? null,
-      activeSentence?.pageNumber ?? currentPage,
+      activeOnCurrentPage,
+      currentPage,
       pageCount,
       speed,
       bookLanguage,
@@ -872,7 +927,6 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
                   themeMode={themeMode}
                   skippedSentenceIds={skippedSentenceIds}
                   highlightedSentenceIds={highlightedSentenceIds}
-                  onBecomeVisible={handleVisiblePage}
                   onSentencesExtracted={handleSentencesExtracted}
                   onSelectSentence={handleSelectSentence}
                 />

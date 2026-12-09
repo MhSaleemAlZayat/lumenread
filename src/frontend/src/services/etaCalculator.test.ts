@@ -44,4 +44,20 @@ describe('etaCalculator', () => {
     expect(formatEtaDuration(135, 'en')).toBe('2h 15m');
     expect(formatEtaDuration(135, 'ar')).toBe('2 س 15 د');
   });
+
+  it('recalculates book and page ETA accurately when jumping to a later unextracted page', () => {
+    // Only page 1 has been extracted so far (310 words = 2 min at 155 WPM)
+    const sentences = [
+      makeSentence(1, 0, 155, 'en'),
+      makeSentence(1, 1, 155, 'en'),
+    ];
+
+    const onPage1 = estimateReadingEta(sentences, 'p1-s0', 1, 10, 1.0, 'en');
+    const onPage6 = estimateReadingEta(sentences, null, 6, 10, 1.0, 'en');
+
+    // Page 1: 10 pages * 2 min = 20 min; Page 6: 5 pages * 2 min = 10 min
+    expect(onPage1.bookMinutes).toBeCloseTo(20.0, 2);
+    expect(onPage6.bookMinutes).toBeCloseTo(10.0, 2);
+    expect(onPage6.pageMinutes).toBeCloseTo(2.0, 2);
+  });
 });
