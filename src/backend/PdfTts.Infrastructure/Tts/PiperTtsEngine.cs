@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
@@ -142,31 +141,8 @@ public sealed class PiperTtsEngine : ITtsEngine
         }
     }
 
-    public static byte[] BuildWavFromPcm16Mono(byte[] pcmData, int sampleRate)
-    {
-        const short channels = 1;
-        const short bitsPerSample = 16;
-        var byteRate = sampleRate * channels * (bitsPerSample / 8);
-        const short blockAlign = channels * (bitsPerSample / 8);
-
-        var wav = new byte[44 + pcmData.Length];
-        "RIFF"u8.CopyTo(wav.AsSpan(0, 4));
-        BinaryPrimitives.WriteInt32LittleEndian(wav.AsSpan(4, 4), 36 + pcmData.Length);
-        "WAVE"u8.CopyTo(wav.AsSpan(8, 4));
-        "fmt "u8.CopyTo(wav.AsSpan(12, 4));
-        BinaryPrimitives.WriteInt32LittleEndian(wav.AsSpan(16, 4), 16);
-        BinaryPrimitives.WriteInt16LittleEndian(wav.AsSpan(20, 2), 1); // PCM
-        BinaryPrimitives.WriteInt16LittleEndian(wav.AsSpan(22, 2), channels);
-        BinaryPrimitives.WriteInt32LittleEndian(wav.AsSpan(24, 4), sampleRate);
-        BinaryPrimitives.WriteInt32LittleEndian(wav.AsSpan(28, 4), byteRate);
-        BinaryPrimitives.WriteInt16LittleEndian(wav.AsSpan(32, 2), blockAlign);
-        BinaryPrimitives.WriteInt16LittleEndian(wav.AsSpan(34, 2), bitsPerSample);
-        "data"u8.CopyTo(wav.AsSpan(36, 4));
-        BinaryPrimitives.WriteInt32LittleEndian(wav.AsSpan(40, 4), pcmData.Length);
-        pcmData.CopyTo(wav.AsSpan(44));
-
-        return wav;
-    }
+    public static byte[] BuildWavFromPcm16Mono(byte[] pcmData, int sampleRate) =>
+        WavEncoder.FromPcm16Mono(pcmData, sampleRate);
 
     private static Dictionary<string, DiscoveredModel> DiscoverModels(string modelsDir, ILogger logger)
     {

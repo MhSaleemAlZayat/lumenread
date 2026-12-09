@@ -53,11 +53,27 @@ public static class DependencyInjection
             }
         });
 
+        services.Configure<KokoroOptions>(options =>
+        {
+            var modelPath = configuration[$"{KokoroOptions.SectionName}:ModelPath"];
+            if (!string.IsNullOrWhiteSpace(modelPath)) options.ModelPath = modelPath;
+
+            var voicesPath = configuration[$"{KokoroOptions.SectionName}:VoicesPath"];
+            if (!string.IsNullOrWhiteSpace(voicesPath)) options.VoicesPath = voicesPath;
+
+            var tokensPath = configuration[$"{KokoroOptions.SectionName}:TokensPath"];
+            if (!string.IsNullOrWhiteSpace(tokensPath)) options.TokensPath = tokensPath;
+
+            var dataDir = configuration[$"{KokoroOptions.SectionName}:DataDir"];
+            if (!string.IsNullOrWhiteSpace(dataDir)) options.DataDir = dataDir;
+        });
+
         services.AddScoped<IBookRepository, BookRepository>();
         services.AddSingleton<IFileStorageService, LocalFileStorageService>();
         services.AddSingleton<IAppMetrics, AppMetrics>();
         services.AddSingleton<ILanguageDetector, UnicodeLanguageDetector>();
         services.AddSingleton<IAudioCacheService>(_ => new AudioCacheService(maxEntries: 100));
+        services.AddSingleton<ITtsEngine, KokoroTtsEngine>();
         services.AddSingleton<ITtsEngine, PiperTtsEngine>();
         services.AddSingleton<ITtsEngineRouter, TtsEngineRouter>();
 
