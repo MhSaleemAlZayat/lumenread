@@ -32,6 +32,9 @@
     "nextPage": "Next page",
     "zoomOut": "Zoom out",
     "zoomIn": "Zoom in",
-    "resetZoom": "Reset zoom"
+    "resetZoom": "Reset zoom",
+    "prevSentence": "Previous sentence",
+    "nextSentence": "Next sentence",
+    "clickSentenceHint": "Click any sentence on the page to select it for reading aloud."
   }
 }

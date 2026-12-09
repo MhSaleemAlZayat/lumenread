@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
+import { extractPageSentences } from '../../services/pdfTextMapper';
+import type { PageSentence, RawPdfTextItem } from '../../types/reader';
 
 interface PdfPageProps {
   pdf: PDFDocumentProxy;
@@ -7,7 +9,22 @@ interface PdfPageProps {
   scale: number;
   defaultWidth: number;
   defaultHeight: number;
+  defaultLanguage: 'en' | 'ar';
+  activeSentenceId: string | null;
   onBecomeVisible?: (pageNumber: number) => void;
+  onSentencesExtracted?: (pageNumber: number, sentences: PageSentence[]) => void;
+  onSelectSentence?: (sentence: PageSentence) => void;
+}
+
+function isRawTextItem(item: unknown): item is RawPdfTextItem {
+  if (typeof item !== 'object' || item === null) return false;
+  const candidate = item as Record<string, unknown>;
+  return (
+    typeof candidate.str === 'string' &&
+    Array.isArray(candidate.transform) &&
+    typeof candidate.width === 'number' &&
+    typeof candidate.height === 'number'
+  );
 }
 
 export function PdfPage({
@@ -16,15 +33,27 @@ export function PdfPage({
   scale,
   defaultWidth,
   defaultHeight,
+  defaultLanguage,
+  activeSentenceId,
   onBecomeVisible,
+  onSentencesExtracted,
+  onSelectSentence,
 }: PdfPageProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const extractedRef = useRef(false);
   const [shouldRender, setShouldRender] = useState(pageNumber <= 2);
+  const [sentences, setSentences] = useState<PageSentence[]>([]);
+  const [hoveredSentenceId, setHoveredSentenceId] = useState<string | null>(null);
   const [dimensions, setDimensions] = useState({
     width: defaultWidth * scale,
     height: defaultHeight * scale,
   });
+
+  useEffect(() => {
+    extractedRef.current = false;
+    setSentences([]);
+  }, [pdf, pageNumber, defaultLanguage]);
 
   useEffect(() => {
     setDimensions({ width: defaultWidth * scale, height: defaultHeight * scale });
@@ -97,6 +126,31 @@ export function PdfPage({
         if ((err as Error).name !== 'RenderingCancelledException') {
           throw err;
         }
+        return;
+      }
+
+      if (!cancelled && !extractedRef.current) {
+        const unscaledViewport = page.getViewport({ scale: 1 });
+        const textContent = await page.getTextContent();
+        if (cancelled) return;
+
+        const rawItems: RawPdfTextItem[] = [];
+        for (const item of textContent.items) {
+          if (isRawTextItem(item)) {
+            rawItems.push(item);
+          }
+        }
+        const extracted = extractPageSentences(
+          rawItems,
+          unscaledViewport.width,
+          unscaledViewport.height,
+          pageNumber,
+          defaultLanguage,
+        );
+
+        extractedRef.current = true;
+        setSentences(extracted);
+        onSentencesExtracted?.(pageNumber, extracted);
       }
     }
 
@@ -106,7 +160,15 @@ export function PdfPage({
       cancelled = true;
       renderTask?.cancel();
     };
-  }, [pdf, pageNumber, scale, shouldRender]);
+  }, [pdf, pageNumber, scale, shouldRender, defaultLanguage, onSentencesExtracted]);
+
+  useEffect(() => {
+    if (!activeSentenceId || !containerRef.current) return;
+    const activeEl = containerRef.current.querySelector<HTMLElement>(
+      `[data-sentence-id="${activeSentenceId}"]`,
+    );
+    activeEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [activeSentenceId]);
 
   return (
     <div
@@ -116,7 +178,40 @@ export function PdfPage({
       className="relative mx-auto overflow-hidden rounded-lg bg-white shadow-lg ring-1 ring-slate-800"
     >
       {shouldRender ? (
-        <canvas ref={canvasRef} className="block" />
+        <>
+          <canvas ref={canvasRef} className="block" />
+          <div className="pointer-events-none absolute inset-0">
+            {sentences.map((sentence) => {
+              const isActive = sentence.id === activeSentenceId;
+              const isHovered = sentence.id === hoveredSentenceId;
+
+              return sentence.boxes.map((box, boxIdx) => (
+                <button
+                  key={`${sentence.id}-b${boxIdx}`}
+                  type="button"
+                  data-sentence-id={boxIdx === 0 ? sentence.id : undefined}
+                  aria-label={sentence.text}
+                  onClick={() => onSelectSentence?.(sentence)}
+                  onMouseEnter={() => setHoveredSentenceId(sentence.id)}
+                  onMouseLeave={() => setHoveredSentenceId(null)}
+                  style={{
+                    left: `${box.x * 100}%`,
+                    top: `${box.y * 100}%`,
+                    width: `${box.width * 100}%`,
+                    height: `${box.height * 100}%`,
+                  }}
+                  className={`pointer-events-auto absolute cursor-pointer rounded-sm transition-colors ${
+                    isActive
+                      ? 'bg-amber-300/45 ring-2 ring-amber-400/80'
+                      : isHovered
+                        ? 'bg-indigo-400/20'
+                        : 'bg-transparent'
+                  }`}
+                />
+              ));
+            })}
+          </div>
+        </>
       ) : (
         <div className="flex h-full w-full items-center justify-center bg-slate-900 text-xs text-slate-500">
           {pageNumber}
