@@ -17,8 +17,11 @@ public static class DependencyInjection
         services.AddScoped<GetBookFileHandler>();
         services.AddScoped<DeleteBookHandler>();
 
-        // TTS (handlers registered once Infrastructure TTS adapters are wired in Slice 2)
+        // TTS
         services.AddScoped<IValidator<SynthesizeSentenceCommand>, SynthesizeSentenceValidator>();
+        services.AddScoped<SynthesizeSentenceHandler>();
+        services.AddScoped<ListVoicesHandler>();
+        services.AddScoped<PreviewVoiceHandler>();
 
         return services;
     }
