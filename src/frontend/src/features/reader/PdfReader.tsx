@@ -1,9 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, ChevronLeft, ChevronRight, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import {
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  RotateCcw,
+  SkipBack,
+  SkipForward,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { BookDto } from '../../types/library';
+import type { PageSentence } from '../../types/reader';
 import { PdfPage } from './PdfPage';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
@@ -30,13 +40,19 @@ export function PdfReader({ book, onBack }: PdfReaderProps) {
   const [baseSize, setBaseSize] = useState({ width: 612, height: 792 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [sentencesByPage, setSentencesByPage] = useState<Record<number, PageSentence[]>>({});
+  const [activeSentence, setActiveSentence] = useState<PageSentence | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const bookLanguage: 'en' | 'ar' = book.detectedLanguage === 1 ? 'ar' : 'en';
 
   useEffect(() => {
     let cancelled = false;
 
     setLoading(true);
     setError(null);
+    setSentencesByPage({});
+    setActiveSentence(null);
 
     const loadingTask = pdfjsLib.getDocument({
       url: `/api/books/${book.id}/file`,
@@ -44,9 +60,7 @@ export function PdfReader({ book, onBack }: PdfReaderProps) {
 
     loadingTask.promise
       .then(async (doc) => {
-        if (cancelled) {
-          return;
-        }
+        if (cancelled) return;
         const firstPage = await doc.getPage(1);
         const viewport = firstPage.getViewport({ scale: 1 });
         if (!cancelled) {
@@ -70,6 +84,54 @@ export function PdfReader({ book, onBack }: PdfReaderProps) {
       void loadingTask.destroy();
     };
   }, [book.id, t]);
+
+  const orderedSentences = useMemo(() => {
+    const pages = Object.keys(sentencesByPage)
+      .map(Number)
+      .sort((a, b) => a - b);
+    return pages.flatMap((p) => sentencesByPage[p] ?? []);
+  }, [sentencesByPage]);
+
+  const handleSentencesExtracted = useCallback((pageNum: number, sentences: PageSentence[]) => {
+    setSentencesByPage((prev) => ({ ...prev, [pageNum]: sentences }));
+  }, []);
+
+  const stepSentence = useCallback(
+    (delta: number) => {
+      if (orderedSentences.length === 0) return;
+      if (!activeSentence) {
+        setActiveSentence(orderedSentences[0]);
+        return;
+      }
+      const idx = orderedSentences.findIndex((s) => s.id === activeSentence.id);
+      if (idx === -1) {
+        setActiveSentence(orderedSentences[0]);
+        return;
+      }
+      const nextIdx = Math.max(0, Math.min(orderedSentences.length - 1, idx + delta));
+      setActiveSentence(orderedSentences[nextIdx]);
+    },
+    [orderedSentences, activeSentence],
+  );
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+
+      const isRtl = document.documentElement.dir === 'rtl';
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        stepSentence(isRtl ? -1 : 1);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        stepSentence(isRtl ? 1 : -1);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [stepSentence]);
 
   const jumpToPage = useCallback(
     (targetPage: number) => {
@@ -109,7 +171,7 @@ export function PdfReader({ book, onBack }: PdfReaderProps) {
           </button>
           <h2 className="truncate text-sm font-semibold text-slate-100">{book.title}</h2>
           <span className="shrink-0 rounded bg-indigo-950 px-2 py-0.5 text-xs font-semibold text-indigo-300">
-            {book.detectedLanguage === 1 ? 'AR' : 'EN'}
+            {bookLanguage === 'ar' ? 'AR' : 'EN'}
           </span>
         </div>
 
@@ -184,10 +246,7 @@ export function PdfReader({ book, onBack }: PdfReaderProps) {
         </div>
       </div>
 
-      <div
-        ref={scrollContainerRef}
-        className="flex-1 overflow-auto bg-slate-950 px-4 py-6"
-      >
+      <div ref={scrollContainerRef} className="flex-1 overflow-auto bg-slate-950 px-4 py-6">
         {loading && (
           <p className="mt-16 text-center text-sm text-slate-400">{t('reader.loadingPdf')}</p>
         )}
@@ -208,11 +267,46 @@ export function PdfReader({ book, onBack }: PdfReaderProps) {
                 scale={scale}
                 defaultWidth={baseSize.width}
                 defaultHeight={baseSize.height}
+                defaultLanguage={bookLanguage}
+                activeSentenceId={activeSentence?.id ?? null}
                 onBecomeVisible={handleVisiblePage}
+                onSentencesExtracted={handleSentencesExtracted}
+                onSelectSentence={setActiveSentence}
               />
             ))}
           </div>
         )}
+      </div>
+
+      <div className="border-t border-slate-800 bg-slate-900/95 px-4 py-2.5">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-4">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => stepSentence(-1)}
+              disabled={orderedSentences.length === 0}
+              aria-label={t('reader.prevSentence')}
+              className="rounded-lg border border-slate-700 p-2 text-slate-300 transition hover:border-indigo-500 disabled:opacity-40"
+            >
+              <SkipBack className="h-4 w-4 rtl:rotate-180" />
+            </button>
+            <button
+              type="button"
+              onClick={() => stepSentence(1)}
+              disabled={orderedSentences.length === 0}
+              aria-label={t('reader.nextSentence')}
+              className="rounded-lg border border-slate-700 p-2 text-slate-300 transition hover:border-indigo-500 disabled:opacity-40"
+            >
+              <SkipForward className="h-4 w-4 rtl:rotate-180" />
+            </button>
+          </div>
+          <p
+            dir={activeSentence?.language === 'ar' ? 'rtl' : 'ltr'}
+            className="line-clamp-1 flex-1 text-start text-sm text-slate-300"
+          >
+            {activeSentence ? activeSentence.text : t('reader.clickSentenceHint')}
+          </p>
+        </div>
       </div>
     </div>
   );
