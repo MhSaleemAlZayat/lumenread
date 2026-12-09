@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\PdfTts.Application\PdfTts.Application.csproj" />
+    <ProjectReference Include="..\PdfTts.Domain\PdfTts.Domain.csproj" />
+  </ItemGroup>
+</Project>

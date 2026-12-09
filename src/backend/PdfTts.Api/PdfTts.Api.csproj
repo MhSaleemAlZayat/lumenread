@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="..\PdfTts.Application\PdfTts.Application.csproj" />
+    <ProjectReference Include="..\PdfTts.Infrastructure\PdfTts.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

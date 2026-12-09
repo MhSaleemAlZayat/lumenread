@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/backend/">
+    <Project Path="src/backend/PdfTts.Domain/PdfTts.Domain.csproj" />
+    <Project Path="src/backend/PdfTts.Application/PdfTts.Application.csproj" />
+    <Project Path="src/backend/PdfTts.Infrastructure/PdfTts.Infrastructure.csproj" />
+    <Project Path="src/backend/PdfTts.Api/PdfTts.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PdfTts.Domain.Tests/PdfTts.Domain.Tests.csproj" />
+    <Project Path="tests/PdfTts.Application.Tests/PdfTts.Application.Tests.csproj" />
+    <Project Path="tests/PdfTts.Api.IntegrationTests/PdfTts.Api.IntegrationTests.csproj" />
+  </Folder>
+</Solution>
