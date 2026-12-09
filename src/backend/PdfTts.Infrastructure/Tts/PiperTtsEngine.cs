@@ -67,9 +67,14 @@ public sealed class PiperTtsEngine : ITtsEngine
         // Piper uses length_scale = 1 / speed (smaller = faster)
         var lengthScale = (1.0 / request.Speed.Value).ToString("0.00", CultureInfo.InvariantCulture);
 
+        var execFullPath = Path.GetFullPath(_options.ExecutablePath);
+        var execDir = Path.GetDirectoryName(execFullPath) ?? Environment.CurrentDirectory;
+        var espeakDir = Path.Combine(execDir, "espeak-ng-data");
+
         var startInfo = new ProcessStartInfo
         {
-            FileName = _options.ExecutablePath,
+            FileName = execFullPath,
+            WorkingDirectory = execDir,
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -79,9 +84,14 @@ public sealed class PiperTtsEngine : ITtsEngine
         };
 
         startInfo.ArgumentList.Add("--model");
-        startInfo.ArgumentList.Add(model.OnnxPath);
+        startInfo.ArgumentList.Add(Path.GetFullPath(model.OnnxPath));
         startInfo.ArgumentList.Add("--length-scale");
         startInfo.ArgumentList.Add(lengthScale);
+        if (Directory.Exists(espeakDir))
+        {
+            startInfo.ArgumentList.Add("--espeak_data");
+            startInfo.ArgumentList.Add(espeakDir);
+        }
         startInfo.ArgumentList.Add("--output-raw");
 
         using var process = new Process { StartInfo = startInfo };
