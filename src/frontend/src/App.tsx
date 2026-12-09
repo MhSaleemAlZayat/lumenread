@@ -1,19 +1,48 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Headphones, Languages } from 'lucide-react';
 import { applyDocumentDirection, type UiLanguage } from './i18n';
 import { LibraryView } from './features/library/LibraryView';
 import { PdfReader } from './features/reader/PdfReader';
+import { getUserPreferences, saveUserPreferences } from './services/progressApi';
 import type { BookDto } from './types/library';
+import type { UserPreferenceDto } from './types/progress';
 
 export function App() {
   const { t, i18n } = useTranslation();
   const [activeBook, setActiveBook] = useState<BookDto | null>(null);
+  const prefsRef = useRef<UserPreferenceDto | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void getUserPreferences(controller.signal)
+      .then((prefs) => {
+        prefsRef.current = prefs;
+        const serverLang: UiLanguage = prefs.uiLanguage === 1 ? 'ar' : 'en';
+        if (i18n.language !== serverLang) {
+          applyDocumentDirection(serverLang);
+          void i18n.changeLanguage(serverLang);
+        }
+      })
+      .catch(() => {
+        // Keep localStorage language when backend is offline
+      });
+    return () => controller.abort();
+  }, [i18n]);
 
   const toggleLanguage = () => {
     const next: UiLanguage = i18n.language === 'ar' ? 'en' : 'ar';
     applyDocumentDirection(next);
     void i18n.changeLanguage(next);
+
+    const current = prefsRef.current;
+    void saveUserPreferences({
+      uiLanguage: next === 'ar' ? 1 : 0,
+      defaultEnglishVoiceId: current?.defaultEnglishVoiceId ?? null,
+      defaultArabicVoiceId: current?.defaultArabicVoiceId ?? null,
+      defaultSpeed: current?.defaultSpeed ?? 1.0,
+      themeMode: current?.themeMode ?? 0,
+    });
   };
 
   return (
