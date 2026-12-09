@@ -24,9 +24,13 @@ public static class DependencyInjection
         services.AddScoped<ListVoicesHandler>();
         services.AddScoped<PreviewVoiceHandler>();
 
-        // Progress & Preferences (handlers registered once Infrastructure repos are wired in Slice 2)
+        // Progress & Preferences
         services.AddScoped<IValidator<SaveReadingProgressCommand>, SaveReadingProgressValidator>();
         services.AddScoped<IValidator<SaveUserPreferenceCommand>, SaveUserPreferenceValidator>();
+        services.AddScoped<GetReadingProgressHandler>();
+        services.AddScoped<SaveReadingProgressHandler>();
+        services.AddScoped<GetUserPreferenceHandler>();
+        services.AddScoped<SaveUserPreferenceHandler>();
 
         return services;
     }
