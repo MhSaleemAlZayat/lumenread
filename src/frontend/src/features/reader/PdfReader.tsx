@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { useMediaSession } from '../../hooks/useMediaSession';
 import { AudioQueueController } from '../../services/audioQueue';
 import {
   createBookmark,
@@ -22,6 +23,7 @@ import {
   listBookmarks,
   updateBookmark,
 } from '../../services/bookmarksApi';
+import { estimateReadingEta } from '../../services/etaCalculator';
 import { getReadingProgress, saveReadingProgress } from '../../services/progressApi';
 import { computeSkippedSentenceIds } from '../../services/smartTextFilter';
 import { listVoices } from '../../services/ttsApi';
@@ -606,6 +608,45 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
     [book.id],
   );
 
+  const handleMediaPlay = useCallback(() => {
+    if (!isPlaying) queueRef.current?.togglePlayPause();
+  }, [isPlaying]);
+
+  const handleMediaPause = useCallback(() => {
+    if (isPlaying) queueRef.current?.pause();
+  }, [isPlaying]);
+
+  const handleMediaPrev = useCallback(() => {
+    queueRef.current?.step(-1);
+  }, []);
+
+  const handleMediaNext = useCallback(() => {
+    queueRef.current?.step(1);
+  }, []);
+
+  useMediaSession({
+    bookTitle: book.title,
+    currentPage,
+    pageCount,
+    isPlaying,
+    onPlay: handleMediaPlay,
+    onPause: handleMediaPause,
+    onPreviousSentence: handleMediaPrev,
+    onNextSentence: handleMediaNext,
+  });
+
+  const readingEta = useMemo(() => {
+    if (pageCount <= 0 || orderedSentences.length === 0) return null;
+    return estimateReadingEta(
+      orderedSentences,
+      activeSentence?.id ?? null,
+      activeSentence?.pageNumber ?? currentPage,
+      pageCount,
+      speed,
+      bookLanguage,
+    );
+  }, [orderedSentences, activeSentence, currentPage, pageCount, speed, bookLanguage]);
+
   const pageNumbers = useMemo(
     () => Array.from({ length: pageCount }, (_, i) => i + 1),
     [pageCount],
@@ -886,6 +927,7 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
         isBuffering={isBuffering}
         hasSentences={orderedSentences.length > 0}
         activeSentence={activeSentence}
+        eta={readingEta}
         error={playerError}
         onTogglePlay={() => queueRef.current?.togglePlayPause()}
         onStep={(delta) => queueRef.current?.step(delta)}

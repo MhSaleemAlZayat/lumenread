@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Loader2, Pause, Play, SkipBack, SkipForward, Volume2 } from 'lucide-react';
+import { Clock, Loader2, Pause, Play, SkipBack, SkipForward, Volume2 } from 'lucide-react';
+import { formatEtaDuration, type ReadingEta } from '../../services/etaCalculator';
 import { previewVoice } from '../../services/ttsApi';
 import type { PageSentence } from '../../types/reader';
 import type { VoiceDto } from '../../types/tts';
@@ -13,6 +14,7 @@ interface PlayerBarProps {
   isBuffering: boolean;
   hasSentences: boolean;
   activeSentence: PageSentence | null;
+  eta: ReadingEta | null;
   error: string | null;
   onTogglePlay: () => void;
   onStep: (delta: number) => void;
@@ -28,13 +30,15 @@ export function PlayerBar({
   isBuffering,
   hasSentences,
   activeSentence,
+  eta,
   error,
   onTogglePlay,
   onStep,
   onSpeedChange,
   onVoiceChange,
 }: PlayerBarProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const uiLocale: 'en' | 'ar' = i18n.language === 'ar' ? 'ar' : 'en';
   const [previewing, setPreviewing] = useState(false);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const previewUrlRef = useRef<string | null>(null);
@@ -188,8 +192,8 @@ export function PlayerBar({
           </div>
         </div>
 
-        {/* Active sentence / status */}
-        <div className="flex items-center justify-between gap-3 text-xs">
+        {/* Active sentence / status + live speed-adjusted ETA */}
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
           <p
             dir={activeSentence?.language === 'ar' ? 'rtl' : 'ltr'}
             className="line-clamp-1 flex-1 text-start text-slate-300"
@@ -204,6 +208,18 @@ export function PlayerBar({
               <span className="text-slate-500">{t('reader.clickSentenceHint')}</span>
             )}
           </p>
+
+          {eta && (
+            <span className="flex shrink-0 items-center gap-1.5 text-slate-400">
+              <Clock className="h-3.5 w-3.5 text-indigo-400" />
+              <span>
+                {t('player.eta', {
+                  page: formatEtaDuration(eta.pageMinutes, uiLocale),
+                  book: formatEtaDuration(eta.bookMinutes, uiLocale),
+                })}
+              </span>
+            </span>
+          )}
         </div>
       </div>
     </div>
