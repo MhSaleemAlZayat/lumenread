@@ -82,6 +82,37 @@ public sealed class TtsInfrastructureTests : IDisposable
         Assert.Equal(100, BinaryPrimitives.ReadInt32LittleEndian(wav.AsSpan(40, 4)));
     }
 
+    [Fact]
+    public void WavEncoder_FromFloat32Mono_ShouldClampAndEncodeSamples()
+    {
+        float[] samples = [-1.5f, 0.0f, 1.5f];
+        var wav = WavEncoder.FromFloat32Mono(samples, 24000);
+
+        Assert.Equal(44 + 6, wav.Length);
+        Assert.Equal(24000, BinaryPrimitives.ReadInt32LittleEndian(wav.AsSpan(24, 4)));
+        Assert.Equal(short.MinValue + 1, BinaryPrimitives.ReadInt16LittleEndian(wav.AsSpan(44, 2)));
+        Assert.Equal(0, BinaryPrimitives.ReadInt16LittleEndian(wav.AsSpan(46, 2)));
+        Assert.Equal(short.MaxValue, BinaryPrimitives.ReadInt16LittleEndian(wav.AsSpan(48, 2)));
+    }
+
+    [Fact]
+    public void KokoroTtsEngine_WhenModelFilesMissing_ShouldDegradeGracefully()
+    {
+        using var engine = new KokoroTtsEngine(
+            Options.Create(new KokoroOptions
+            {
+                ModelPath = Path.Combine(_tempDir, "missing.onnx"),
+                VoicesPath = Path.Combine(_tempDir, "missing.bin"),
+                TokensPath = Path.Combine(_tempDir, "missing.txt"),
+                DataDir = Path.Combine(_tempDir, "missing-espeak")
+            }),
+            NullLogger<KokoroTtsEngine>.Instance);
+
+        Assert.Equal(TtsEngineType.Kokoro, engine.EngineType);
+        Assert.False(engine.IsAvailable);
+        Assert.Empty(engine.GetVoices());
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempDir))
