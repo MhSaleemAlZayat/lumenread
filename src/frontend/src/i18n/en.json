@@ -41,7 +41,11 @@
     "dimIntensity": "Dim intensity",
     "dimLow": "Low",
     "dimMedium": "Medium",
-    "dimHigh": "High"
+    "dimHigh": "High",
+    "pdfTheme": "PDF Theme",
+    "themeOriginal": "Original",
+    "themeSepia": "Sepia",
+    "themeDark": "Dark"
   },
   "player": {
     "play": "Play (Space)",

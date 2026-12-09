@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import { extractPageSentences } from '../../services/pdfTextMapper';
+import type { ThemeMode } from '../../types/progress';
 import type { PageSentence, RawPdfTextItem } from '../../types/reader';
 
 export type FocusDimIntensity = 'low' | 'medium' | 'high';
@@ -9,6 +10,12 @@ const DIM_OPACITY: Record<FocusDimIntensity, number> = {
   low: 0.35,
   medium: 0.55,
   high: 0.75,
+};
+
+const CANVAS_THEME_FILTER: Record<ThemeMode, string> = {
+  0: 'none',
+  1: 'sepia(25%) brightness(96%) contrast(95%)',
+  2: 'invert(88%) hue-rotate(180deg)',
 };
 
 interface PdfPageProps {
@@ -21,6 +28,7 @@ interface PdfPageProps {
   activeSentenceId: string | null;
   focusMode: boolean;
   focusDimIntensity: FocusDimIntensity;
+  themeMode: ThemeMode;
   onBecomeVisible?: (pageNumber: number) => void;
   onSentencesExtracted?: (pageNumber: number, sentences: PageSentence[]) => void;
   onSelectSentence?: (sentence: PageSentence) => void;
@@ -47,6 +55,7 @@ export function PdfPage({
   activeSentenceId,
   focusMode,
   focusDimIntensity,
+  themeMode,
   onBecomeVisible,
   onSentencesExtracted,
   onSelectSentence,
@@ -207,7 +216,12 @@ export function PdfPage({
     >
       {shouldRender ? (
         <>
-          <canvas ref={canvasRef} dir="ltr" className="block" />
+          <canvas
+            ref={canvasRef}
+            dir="ltr"
+            style={{ filter: CANVAS_THEME_FILTER[themeMode] }}
+            className="block transition-[filter] duration-200"
+          />
           {focusMode && activeSentenceId && (
             <svg
               viewBox="0 0 100 100"
