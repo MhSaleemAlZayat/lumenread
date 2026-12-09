@@ -82,7 +82,10 @@ export function PdfReader({ book, onBack }: PdfReaderProps) {
       .then((available) => {
         setVoices(available);
         const preferred =
-          available.find((v) => v.language === book.detectedLanguage) ?? available[0] ?? null;
+          available.find((v) => v.language === book.detectedLanguage && v.engine === 1) ??
+          available.find((v) => v.language === book.detectedLanguage) ??
+          available[0] ??
+          null;
         const voiceId = preferred?.id ?? null;
         setSelectedVoiceId(voiceId);
         queueRef.current?.setVoice(voiceId);
