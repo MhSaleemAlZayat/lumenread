@@ -35,7 +35,13 @@
     "resetZoom": "إعادة ضبط التكبير",
     "prevSentence": "الجملة السابقة",
     "nextSentence": "الجملة التالية",
-    "clickSentenceHint": "اضغط على أي جملة في الصفحة لبدء القراءة الصوتية."
+    "clickSentenceHint": "اضغط على أي جملة في الصفحة لبدء القراءة الصوتية.",
+    "focusMode": "تركيز",
+    "focusModeTooltip": "وضع التركيز وتعتيم الصفحة (F)",
+    "dimIntensity": "شدة التعتيم",
+    "dimLow": "خفيف",
+    "dimMedium": "متوسط",
+    "dimHigh": "قوي"
   },
   "player": {
     "play": "تشغيل (Space)",
