@@ -21,7 +21,17 @@
     "pages": "{{count}} pages",
     "errorLoad": "Could not load your library. Make sure the local backend is running.",
     "errorUpload": "Failed to upload PDF.",
-    "errorOnlyPdf": "Only .pdf files are supported.",
-    "readerComingSoon": "Selected \"{{title}}\" — PDF Reader & highlighting coming in Feature 02."
+    "errorOnlyPdf": "Only .pdf files are supported."
+  },
+  "reader": {
+    "backToLibrary": "Library",
+    "loadingPdf": "Loading PDF document...",
+    "errorLoadPdf": "Could not load this PDF document.",
+    "pageOf": "of {{total}}",
+    "prevPage": "Previous page",
+    "nextPage": "Next page",
+    "zoomOut": "Zoom out",
+    "zoomIn": "Zoom in",
+    "resetZoom": "Reset zoom"
   }
 }

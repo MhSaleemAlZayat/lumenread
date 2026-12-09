@@ -12,7 +12,11 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function LibraryView() {
+interface LibraryViewProps {
+  onOpenBook: (book: BookDto) => void;
+}
+
+export function LibraryView({ onOpenBook }: LibraryViewProps) {
   const { t, i18n } = useTranslation();
   const [books, setBooks] = useState<BookDto[]>([]);
   const [loading, setLoading] = useState(true);
@@ -22,7 +26,6 @@ export function LibraryView() {
   );
   const [isDragging, setIsDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [bookToDelete, setBookToDelete] = useState<BookDto | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -55,7 +58,6 @@ export function LibraryView() {
 
     setUploading(true);
     setError(null);
-    setNotice(null);
     try {
       const created = await uploadBook(file, uploadLanguage);
       setBooks((prev) => [created, ...prev]);
@@ -143,12 +145,6 @@ export function LibraryView() {
         </div>
       )}
 
-      {notice && (
-        <div className="mt-4 rounded-xl border border-indigo-800 bg-indigo-950/50 px-4 py-3 text-sm text-indigo-200">
-          {notice}
-        </div>
-      )}
-
       {loading ? (
         <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {[1, 2, 3].map((n) => (
@@ -182,7 +178,7 @@ export function LibraryView() {
               <div className="mt-5 flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setNotice(t('library.readerComingSoon', { title: book.title }))}
+                  onClick={() => onOpenBook(book)}
                   className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white transition hover:bg-indigo-500"
                 >
                   <BookOpen className="h-4 w-4" />

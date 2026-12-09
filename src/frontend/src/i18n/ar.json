@@ -21,7 +21,17 @@
     "pages": "{{count}} صفحة",
     "errorLoad": "تعذر تحميل المكتبة. تأكد من تشغيل الخادم المحلي.",
     "errorUpload": "فشل رفع ملف PDF.",
-    "errorOnlyPdf": "ملفات PDF فقط مدعومة.",
-    "readerComingSoon": "تم اختيار \"{{title}}\" — عارض PDF والتظليل المتزامن في الميزة 02."
+    "errorOnlyPdf": "ملفات PDF فقط مدعومة."
+  },
+  "reader": {
+    "backToLibrary": "المكتبة",
+    "loadingPdf": "جاري تحميل ملف PDF...",
+    "errorLoadPdf": "تعذر تحميل ملف PDF هذا.",
+    "pageOf": "من {{total}}",
+    "prevPage": "الصفحة السابقة",
+    "nextPage": "الصفحة التالية",
+    "zoomOut": "تصغير",
+    "zoomIn": "تكبير",
+    "resetZoom": "إعادة ضبط التكبير"
   }
 }
