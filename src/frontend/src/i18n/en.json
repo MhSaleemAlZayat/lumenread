@@ -35,6 +35,17 @@
     "resetZoom": "Reset zoom",
     "prevSentence": "Previous sentence",
     "nextSentence": "Next sentence",
-    "clickSentenceHint": "Click any sentence on the page to select it for reading aloud."
+    "clickSentenceHint": "Click any sentence on the page to start reading aloud."
+  },
+  "player": {
+    "play": "Play (Space)",
+    "pause": "Pause (Space)",
+    "speed": "Speed",
+    "voice": "Voice",
+    "previewVoice": "Preview voice",
+    "englishVoices": "English Voices",
+    "arabicVoices": "Arabic Voices",
+    "noVoices": "No local voices found — place Kokoro/Piper ONNX models in models/.",
+    "buffering": "Synthesizing..."
   }
 }

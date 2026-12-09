@@ -1,0 +1,331 @@
+import type { PageSentence } from '../types/reader';
+import { synthesizeSentence } from './ttsApi';
+
+export type SynthesizeFn = (
+  text: string,
+  voiceId: string,
+  speed: number,
+  signal: AbortSignal,
+) => Promise<Blob>;
+
+export interface AudioQueueCallbacks {
+  onActiveSentenceChange: (sentence: PageSentence) => void;
+  onPlaybackStateChange: (isPlaying: boolean, isBuffering: boolean) => void;
+  onError: (message: string | null) => void;
+}
+
+interface BufferedEntry {
+  url: string;
+  synthesizedSpeed: number;
+}
+
+const LOOKAHEAD_COUNT = 2;
+
+export class AudioQueueController {
+  private sentences: PageSentence[] = [];
+  private currentIndex = -1;
+  private voiceId: string | null = null;
+  private speed = 1.0;
+  private isPlaying = false;
+
+  private readonly buffer = new Map<string, BufferedEntry>();
+  private readonly pendingControllers = new Map<string, AbortController>();
+  private readonly pendingPromises = new Map<string, Promise<BufferedEntry | null>>();
+  private activeAudio: HTMLAudioElement | null = null;
+  private playGeneration = 0;
+
+  private readonly callbacks: AudioQueueCallbacks;
+  private readonly synthesize: SynthesizeFn;
+
+  constructor(callbacks: AudioQueueCallbacks, synthesize: SynthesizeFn = synthesizeSentence) {
+    this.callbacks = callbacks;
+    this.synthesize = synthesize;
+  }
+
+  setSentences(sentences: PageSentence[]): void {
+    const currentId = this.currentIndex >= 0 ? this.sentences[this.currentIndex]?.id : null;
+    this.sentences = sentences;
+    if (currentId) {
+      const updatedIndex = sentences.findIndex((s) => s.id === currentId);
+      this.currentIndex = updatedIndex;
+    }
+  }
+
+  setVoice(voiceId: string | null): void {
+    if (this.voiceId === voiceId) return;
+    this.voiceId = voiceId;
+    const wasPlaying = this.isPlaying;
+    const idx = this.currentIndex;
+
+    this.clearPrefetchAndAbort();
+    if (wasPlaying && idx >= 0 && voiceId) {
+      void this.playFromIndex(idx);
+    }
+  }
+
+  setSpeed(speed: number): void {
+    const clamped = Math.max(0.5, Math.min(2.5, Math.round(speed * 100) / 100));
+    this.speed = clamped;
+
+    if (this.activeAudio) {
+      const currentSentence = this.sentences[this.currentIndex];
+      const entry = currentSentence ? this.buffer.get(currentSentence.id) : undefined;
+      const baseSpeed = entry?.synthesizedSpeed ?? 1.0;
+      // Adjust playbackRate relative to the speed used during synthesis for instant feedback
+      this.activeAudio.playbackRate = Math.max(0.5, Math.min(2.5, clamped / baseSpeed));
+    }
+
+    // Re-prefetch upcoming sentences at the new speed for clean prosody
+    this.clearUpcomingBufferOnly();
+    if (this.isPlaying && this.currentIndex >= 0) {
+      this.prefetchLookahead(this.currentIndex);
+    }
+  }
+
+  async playFromSentence(sentenceId: string): Promise<void> {
+    const index = this.sentences.findIndex((s) => s.id === sentenceId);
+    if (index === -1) return;
+    await this.playFromIndex(index);
+  }
+
+  async playFromIndex(index: number): Promise<void> {
+    if (index < 0 || index >= this.sentences.length) {
+      this.stop();
+      return;
+    }
+
+    if (!this.voiceId) {
+      this.callbacks.onError('No voice selected.');
+      return;
+    }
+
+    this.stopCurrentAudioElement();
+    this.abortNonRelevantRequests(index);
+
+    const generation = ++this.playGeneration;
+    this.currentIndex = index;
+    this.isPlaying = true;
+    this.callbacks.onError(null);
+
+    const sentence = this.sentences[index];
+    this.callbacks.onActiveSentenceChange(sentence);
+    this.callbacks.onPlaybackStateChange(true, !this.buffer.has(sentence.id));
+
+    // Request current sentence first so it has priority, then immediately prefetch N+1 and N+2
+    const entryPromise = this.ensureBuffered(sentence);
+    this.prefetchLookahead(index);
+
+    const entry = await entryPromise;
+    if (generation !== this.playGeneration || !this.isPlaying) {
+      return;
+    }
+
+    if (!entry) {
+      this.isPlaying = false;
+      this.callbacks.onPlaybackStateChange(false, false);
+      return;
+    }
+
+    this.callbacks.onPlaybackStateChange(true, false);
+    const audio = new Audio(entry.url);
+    audio.playbackRate = Math.max(0.5, Math.min(2.5, this.speed / entry.synthesizedSpeed));
+    this.activeAudio = audio;
+
+    audio.onended = () => {
+      if (generation !== this.playGeneration) return;
+      this.evictSentence(sentence.id);
+      if (this.currentIndex + 1 < this.sentences.length) {
+        void this.playFromIndex(this.currentIndex + 1);
+      } else {
+        this.isPlaying = false;
+        this.activeAudio = null;
+        this.callbacks.onPlaybackStateChange(false, false);
+      }
+    };
+
+    audio.onerror = () => {
+      if (generation !== this.playGeneration) return;
+      this.isPlaying = false;
+      this.activeAudio = null;
+      this.callbacks.onPlaybackStateChange(false, false);
+      this.callbacks.onError('Audio playback failed.');
+    };
+
+    try {
+      await audio.play();
+    } catch (err) {
+      if (generation === this.playGeneration) {
+        this.isPlaying = false;
+        this.callbacks.onPlaybackStateChange(false, false);
+        this.callbacks.onError(err instanceof Error ? err.message : 'Unable to start audio.');
+      }
+    }
+  }
+
+  togglePlayPause(): void {
+    if (this.isPlaying) {
+      this.pause();
+    } else if (this.activeAudio && this.currentIndex >= 0) {
+      this.isPlaying = true;
+      this.callbacks.onPlaybackStateChange(true, false);
+      void this.activeAudio.play();
+    } else if (this.sentences.length > 0) {
+      const startIndex = this.currentIndex >= 0 ? this.currentIndex : 0;
+      void this.playFromIndex(startIndex);
+    }
+  }
+
+  pause(): void {
+    this.isPlaying = false;
+    this.activeAudio?.pause();
+    this.callbacks.onPlaybackStateChange(false, false);
+  }
+
+  step(delta: number): void {
+    if (this.sentences.length === 0) return;
+    const base = this.currentIndex >= 0 ? this.currentIndex : 0;
+    const next = Math.max(0, Math.min(this.sentences.length - 1, base + delta));
+
+    if (this.isPlaying) {
+      void this.playFromIndex(next);
+    } else {
+      this.currentIndex = next;
+      this.callbacks.onActiveSentenceChange(this.sentences[next]);
+    }
+  }
+
+  stop(): void {
+    this.playGeneration++;
+    this.isPlaying = false;
+    this.stopCurrentAudioElement();
+    this.clearPrefetchAndAbort();
+    this.callbacks.onPlaybackStateChange(false, false);
+  }
+
+  dispose(): void {
+    this.stop();
+  }
+
+  private prefetchLookahead(fromIndex: number): void {
+    for (let offset = 1; offset <= LOOKAHEAD_COUNT; offset++) {
+      const next = this.sentences[fromIndex + offset];
+      if (next) {
+        void this.ensureBuffered(next);
+      }
+    }
+  }
+
+  private ensureBuffered(sentence: PageSentence): Promise<BufferedEntry | null> {
+    const cached = this.buffer.get(sentence.id);
+    if (cached) {
+      return Promise.resolve(cached);
+    }
+
+    const inFlight = this.pendingPromises.get(sentence.id);
+    if (inFlight) {
+      return inFlight;
+    }
+
+    if (!this.voiceId) {
+      return Promise.resolve(null);
+    }
+
+    const voiceId = this.voiceId;
+    const speedAtRequest = this.speed;
+    const controller = new AbortController();
+    this.pendingControllers.set(sentence.id, controller);
+
+    const promise = this.synthesize(sentence.text, voiceId, speedAtRequest, controller.signal)
+      .then((blob) => {
+        if (controller.signal.aborted) {
+          return null;
+        }
+        const url = URL.createObjectURL(blob);
+        const entry: BufferedEntry = { url, synthesizedSpeed: speedAtRequest };
+        this.buffer.set(sentence.id, entry);
+        return entry;
+      })
+      .catch((err: unknown) => {
+        if ((err as Error).name !== 'AbortError') {
+          this.callbacks.onError(err instanceof Error ? err.message : 'TTS synthesis failed.');
+        }
+        return null;
+      })
+      .finally(() => {
+        this.pendingControllers.delete(sentence.id);
+        this.pendingPromises.delete(sentence.id);
+      });
+
+    this.pendingPromises.set(sentence.id, promise);
+    return promise;
+  }
+
+  private stopCurrentAudioElement(): void {
+    if (this.activeAudio) {
+      this.activeAudio.onended = null;
+      this.activeAudio.onerror = null;
+      this.activeAudio.pause();
+      this.activeAudio = null;
+    }
+  }
+
+  private abortNonRelevantRequests(targetIndex: number): void {
+    const keepIds = new Set<string>();
+    for (let offset = 0; offset <= LOOKAHEAD_COUNT; offset++) {
+      const s = this.sentences[targetIndex + offset];
+      if (s) keepIds.add(s.id);
+    }
+
+    for (const [id, controller] of this.pendingControllers) {
+      if (!keepIds.has(id)) {
+        controller.abort();
+        this.pendingControllers.delete(id);
+        this.pendingPromises.delete(id);
+      }
+    }
+
+    for (const id of Array.from(this.buffer.keys())) {
+      if (!keepIds.has(id)) {
+        this.evictSentence(id);
+      }
+    }
+  }
+
+  private clearUpcomingBufferOnly(): void {
+    const activeId = this.currentIndex >= 0 ? this.sentences[this.currentIndex]?.id : null;
+
+    for (const [id, controller] of this.pendingControllers) {
+      if (id !== activeId) {
+        controller.abort();
+        this.pendingControllers.delete(id);
+        this.pendingPromises.delete(id);
+      }
+    }
+
+    for (const id of Array.from(this.buffer.keys())) {
+      if (id !== activeId) {
+        this.evictSentence(id);
+      }
+    }
+  }
+
+  private clearPrefetchAndAbort(): void {
+    for (const controller of this.pendingControllers.values()) {
+      controller.abort();
+    }
+    this.pendingControllers.clear();
+    this.pendingPromises.clear();
+
+    for (const id of Array.from(this.buffer.keys())) {
+      this.evictSentence(id);
+    }
+  }
+
+  private evictSentence(id: string): void {
+    const entry = this.buffer.get(id);
+    if (entry) {
+      URL.revokeObjectURL(entry.url);
+      this.buffer.delete(id);
+    }
+  }
+}
