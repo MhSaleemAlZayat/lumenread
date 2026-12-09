@@ -5,15 +5,17 @@ import {
   ChevronLeft,
   ChevronRight,
   RotateCcw,
-  SkipBack,
-  SkipForward,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { AudioQueueController } from '../../services/audioQueue';
+import { listVoices } from '../../services/ttsApi';
 import type { BookDto } from '../../types/library';
 import type { PageSentence } from '../../types/reader';
+import type { VoiceDto } from '../../types/tts';
+import { PlayerBar } from '../player/PlayerBar';
 import { PdfPage } from './PdfPage';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
@@ -40,12 +42,58 @@ export function PdfReader({ book, onBack }: PdfReaderProps) {
   const [baseSize, setBaseSize] = useState({ width: 612, height: 792 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
   const [sentencesByPage, setSentencesByPage] = useState<Record<number, PageSentence[]>>({});
   const [activeSentence, setActiveSentence] = useState<PageSentence | null>(null);
+
+  const [voices, setVoices] = useState<VoiceDto[]>([]);
+  const [selectedVoiceId, setSelectedVoiceId] = useState<string | null>(null);
+  const [speed, setSpeed] = useState(1.0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
+  const [playerError, setPlayerError] = useState<string | null>(null);
+
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const queueRef = useRef<AudioQueueController | null>(null);
 
   const bookLanguage: 'en' | 'ar' = book.detectedLanguage === 1 ? 'ar' : 'en';
 
+  // Initialize audio queue controller once per reader mount
+  useEffect(() => {
+    const queue = new AudioQueueController({
+      onActiveSentenceChange: (sentence) => setActiveSentence(sentence),
+      onPlaybackStateChange: (playing, buffering) => {
+        setIsPlaying(playing);
+        setIsBuffering(buffering);
+      },
+      onError: (msg) => setPlayerError(msg),
+    });
+    queueRef.current = queue;
+    return () => {
+      queue.dispose();
+      queueRef.current = null;
+    };
+  }, []);
+
+  // Load available local Kokoro/Piper voices and default to matching book language
+  useEffect(() => {
+    const controller = new AbortController();
+    void listVoices(undefined, controller.signal)
+      .then((available) => {
+        setVoices(available);
+        const preferred =
+          available.find((v) => v.language === book.detectedLanguage) ?? available[0] ?? null;
+        const voiceId = preferred?.id ?? null;
+        setSelectedVoiceId(voiceId);
+        queueRef.current?.setVoice(voiceId);
+      })
+      .catch(() => {
+        // Voices remain empty; PlayerBar shows guidance
+      });
+    return () => controller.abort();
+  }, [book.detectedLanguage]);
+
+  // Load PDF document
   useEffect(() => {
     let cancelled = false;
 
@@ -53,6 +101,7 @@ export function PdfReader({ book, onBack }: PdfReaderProps) {
     setError(null);
     setSentencesByPage({});
     setActiveSentence(null);
+    queueRef.current?.stop();
 
     const loadingTask = pdfjsLib.getDocument({
       url: `/api/books/${book.id}/file`,
@@ -95,46 +144,65 @@ export function PdfReader({ book, onBack }: PdfReaderProps) {
     return pages.flatMap((p) => sentencesByPage[p] ?? []);
   }, [sentencesByPage]);
 
+  useEffect(() => {
+    queueRef.current?.setSentences(orderedSentences);
+  }, [orderedSentences]);
+
   const handleSentencesExtracted = useCallback((pageNum: number, sentences: PageSentence[]) => {
     setSentencesByPage((prev) => ({ ...prev, [pageNum]: sentences }));
   }, []);
 
-  const stepSentence = useCallback(
-    (delta: number) => {
-      if (orderedSentences.length === 0) return;
-      if (!activeSentence) {
-        setActiveSentence(orderedSentences[0]);
-        return;
+  const handleSelectSentence = useCallback(
+    (sentence: PageSentence) => {
+      setActiveSentence(sentence);
+      if (selectedVoiceId) {
+        void queueRef.current?.playFromSentence(sentence.id);
       }
-      const idx = orderedSentences.findIndex((s) => s.id === activeSentence.id);
-      if (idx === -1) {
-        setActiveSentence(orderedSentences[0]);
-        return;
-      }
-      const nextIdx = Math.max(0, Math.min(orderedSentences.length - 1, idx + delta));
-      setActiveSentence(orderedSentences[nextIdx]);
     },
-    [orderedSentences, activeSentence],
+    [selectedVoiceId],
   );
 
+  const handleSpeedChange = useCallback((nextSpeed: number) => {
+    const clamped = Math.max(0.5, Math.min(2.5, Math.round(nextSpeed * 10) / 10));
+    setSpeed(clamped);
+    queueRef.current?.setSpeed(clamped);
+  }, []);
+
+  const handleVoiceChange = useCallback((voiceId: string) => {
+    setSelectedVoiceId(voiceId);
+    queueRef.current?.setVoice(voiceId);
+  }, []);
+
+  // Keyboard shortcuts: Space (Play/Pause), Left/Right (Prev/Next sentence), [ / ] (Speed)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
+        return;
+      }
 
       const isRtl = document.documentElement.dir === 'rtl';
-      if (e.key === 'ArrowRight') {
+      if (e.code === 'Space') {
         e.preventDefault();
-        stepSentence(isRtl ? -1 : 1);
+        queueRef.current?.togglePlayPause();
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        queueRef.current?.step(isRtl ? -1 : 1);
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        stepSentence(isRtl ? 1 : -1);
+        queueRef.current?.step(isRtl ? 1 : -1);
+      } else if (e.key === '[') {
+        e.preventDefault();
+        handleSpeedChange(speed - 0.1);
+      } else if (e.key === ']') {
+        e.preventDefault();
+        handleSpeedChange(speed + 0.1);
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [stepSentence]);
+  }, [speed, handleSpeedChange]);
 
   const jumpToPage = useCallback(
     (targetPage: number) => {
@@ -274,43 +342,27 @@ export function PdfReader({ book, onBack }: PdfReaderProps) {
                 activeSentenceId={activeSentence?.id ?? null}
                 onBecomeVisible={handleVisiblePage}
                 onSentencesExtracted={handleSentencesExtracted}
-                onSelectSentence={setActiveSentence}
+                onSelectSentence={handleSelectSentence}
               />
             ))}
           </div>
         )}
       </div>
 
-      <div className="border-t border-slate-800 bg-slate-900/95 px-4 py-2.5">
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-4">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => stepSentence(-1)}
-              disabled={orderedSentences.length === 0}
-              aria-label={t('reader.prevSentence')}
-              className="rounded-lg border border-slate-700 p-2 text-slate-300 transition hover:border-indigo-500 disabled:opacity-40"
-            >
-              <SkipBack className="h-4 w-4 rtl:rotate-180" />
-            </button>
-            <button
-              type="button"
-              onClick={() => stepSentence(1)}
-              disabled={orderedSentences.length === 0}
-              aria-label={t('reader.nextSentence')}
-              className="rounded-lg border border-slate-700 p-2 text-slate-300 transition hover:border-indigo-500 disabled:opacity-40"
-            >
-              <SkipForward className="h-4 w-4 rtl:rotate-180" />
-            </button>
-          </div>
-          <p
-            dir={activeSentence?.language === 'ar' ? 'rtl' : 'ltr'}
-            className="line-clamp-1 flex-1 text-start text-sm text-slate-300"
-          >
-            {activeSentence ? activeSentence.text : t('reader.clickSentenceHint')}
-          </p>
-        </div>
-      </div>
+      <PlayerBar
+        voices={voices}
+        selectedVoiceId={selectedVoiceId}
+        speed={speed}
+        isPlaying={isPlaying}
+        isBuffering={isBuffering}
+        hasSentences={orderedSentences.length > 0}
+        activeSentence={activeSentence}
+        error={playerError}
+        onTogglePlay={() => queueRef.current?.togglePlayPause()}
+        onStep={(delta) => queueRef.current?.step(delta)}
+        onSpeedChange={handleSpeedChange}
+        onVoiceChange={handleVoiceChange}
+      />
     </div>
   );
 }
