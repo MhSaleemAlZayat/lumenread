@@ -117,6 +117,11 @@ export function PdfPage({
       canvas.style.width = `${viewport.width}px`;
       canvas.style.height = `${viewport.height}px`;
 
+      // PDF.js positions every glyph by explicit coordinates and requires LTR canvas direction
+      // even when the app UI is in Arabic RTL (<html dir="rtl">).
+      context.direction = 'ltr';
+      context.clearRect(0, 0, canvas.width, canvas.height);
+
       renderTask = page.render({
         canvasContext: context,
         canvas,
@@ -177,13 +182,14 @@ export function PdfPage({
   return (
     <div
       ref={containerRef}
+      dir="ltr"
       data-page-number={pageNumber}
       style={{ width: dimensions.width, height: dimensions.height }}
       className="relative mx-auto overflow-hidden rounded-lg bg-white shadow-lg ring-1 ring-slate-800"
     >
       {shouldRender ? (
         <>
-          <canvas ref={canvasRef} className="block" />
+          <canvas ref={canvasRef} dir="ltr" className="block" />
           <div className="pointer-events-none absolute inset-0">
             {sentences.map((sentence) => {
               const isActive = sentence.id === activeSentenceId;
