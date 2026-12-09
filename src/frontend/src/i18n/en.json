@@ -1,0 +1,27 @@
+{
+  "app": {
+    "title": "PDF Read-Along",
+    "subtitle": "Local-first bilingual e-book reader",
+    "switchLanguage": "العربية"
+  },
+  "library": {
+    "heading": "Your Library",
+    "uploadCta": "Drop a PDF e-book here or click to browse",
+    "uploadHint": "PDF files up to 150 MB — stored 100% locally",
+    "uploading": "Uploading...",
+    "bookLanguage": "Book language",
+    "langEn": "English",
+    "langAr": "Arabic",
+    "empty": "No books yet. Upload a PDF to start reading along.",
+    "open": "Read",
+    "delete": "Delete",
+    "confirmDeleteTitle": "Delete book?",
+    "confirmDeleteBody": "This permanently removes \"{{title}}\" from your local library.",
+    "cancel": "Cancel",
+    "pages": "{{count}} pages",
+    "errorLoad": "Could not load your library. Make sure the local backend is running.",
+    "errorUpload": "Failed to upload PDF.",
+    "errorOnlyPdf": "Only .pdf files are supported.",
+    "readerComingSoon": "Selected \"{{title}}\" — PDF Reader & highlighting coming in Feature 02."
+  }
+}
