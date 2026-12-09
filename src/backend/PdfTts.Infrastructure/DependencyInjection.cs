@@ -69,6 +69,8 @@ public static class DependencyInjection
         });
 
         services.AddScoped<IBookRepository, BookRepository>();
+        services.AddScoped<IProgressRepository, ProgressRepository>();
+        services.AddScoped<IPreferenceRepository, PreferenceRepository>();
         services.AddSingleton<IFileStorageService, LocalFileStorageService>();
         services.AddSingleton<IAppMetrics, AppMetrics>();
         services.AddSingleton<ILanguageDetector, UnicodeLanguageDetector>();
