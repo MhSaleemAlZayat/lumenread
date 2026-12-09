@@ -1,8 +1,8 @@
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using PdfTts.Api.Middleware;
-using PdfTts.Application.Abstractions.Observability;
-using PdfTts.Infrastructure.Observability;
+using PdfTts.Infrastructure;
+using PdfTts.Infrastructure.Persistence;
 using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -13,7 +13,7 @@ builder.Host.UseSerilog((context, services, configuration) =>
         .ReadFrom.Services(services)
         .Enrich.FromLogContext());
 
-builder.Services.AddSingleton<IAppMetrics, AppMetrics>();
+builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services
@@ -21,6 +21,12 @@ builder.Services
     .AddCheck("self", () => HealthCheckResult.Healthy("Process is running."), tags: ["live"]);
 
 var app = builder.Build();
+
+using (var scope = app.Services.CreateScope())
+{
+    var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    await dbContext.Database.EnsureCreatedAsync();
+}
 
 app.UseExceptionHandler();
 app.UseSerilogRequestLogging(options =>
