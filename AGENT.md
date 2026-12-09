@@ -231,17 +231,14 @@ Every PR description must concisely include:
 4. **Verification:** Confirmation that `dotnet build`, `dotnet test`, and frontend `npm test` / `npm run lint` / `npm run build` pass (plus screenshots for UI and Arabic RTL changes).
 5. **Follow-ups:** Any intentionally deferred work or next stacked PR.
 
-### GitHub CLI (`gh`) Issue & PR Workflow
-Every new bug fix, enhancement, or feature slice MUST follow this end-to-end GitHub workflow (using `gh` CLI):
-1. **Open a GitHub Issue First:** Create a clear issue (`gh issue create --title "..." --body "..." --label "bug|enhancement|docs"`) describing the problem/goal, root cause or requirements, and acceptance criteria.
-2. **Create a Dedicated Branch:** Branch off up-to-date `main` (`git checkout main && git pull && git checkout -b <type>/<scope>-<slug>`). Never commit directly to `main`.
-3. **Implement, Verify & Commit Atomically:** Make small, focused commits following Conventional Commits and verify all tests/builds/lints pass.
-4. **Push Branch & Open Pull Request:**
-   - Push the branch (`git push -u origin <branch>`).
-   - Open a PR via `gh pr create --base main --head <branch> --title "..." --body "Closes #<issue-number> ..."` following the PR Checklist above.
-5. **Merge via GitHub PR (Keep Branch):**
-   - Merge only via GitHub PR (`gh pr merge <pr-number> --merge` or `--squash`) — **NEVER pass `--delete-branch`** so every merged branch is preserved in GitHub history.
-   - Sync local `main` afterward (`git checkout main && git pull origin main`).
+### GitHub Issue & Branch Workflow (Manual GitHub UI — No `gh` CLI)
+- **Repository Remote:** Always use standard `git` commands with `origin` (`https://github.com/MhSaleemAlZayat/lumenread.git`). **Do NOT use GitHub CLI (`gh`).**
+- **Workflow for Every New Issue, Bug Fix, or Feature:**
+  1. **Draft the Issue for the User:** Write a concise **Issue Title** and **Description** (problem/goal, root cause or scope, acceptance criteria) in chat so the user can create the issue manually on GitHub.
+  2. **Wait for the Issue Number:** Wait for the user to reply with the GitHub issue number (e.g., `#12`).
+  3. **Create a Dedicated Branch:** Branch off up-to-date `main` (`git checkout main && git pull origin main && git checkout -b <type>/<scope>-<slug>`). Never commit directly to `main`.
+  4. **Implement, Verify & Commit Atomically:** Run all builds/tests/lints and reference the issue number in commits (e.g., `fix(pdf): ... (Refs #12)` or `Closes #12`).
+  5. **Push Branch via `git push`:** Push the branch to `origin` (`git push -u origin <branch>`) and provide a concise PR title + description (`Closes #<issue-number>`) so the user can open and merge the Pull Request on GitHub (keeping the branch after merge).
 
 ---
 
