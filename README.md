@@ -124,4 +124,4 @@ Detailed specs live in [`docs/features/`](docs/features/):
 - [x] **06** — Smart Header, Footer & Page-Number Skipping
 - [x] **07** — Smart Context Rewind & Reading Sprint (Pomodoro) Timer
 - [x] **08** — 1-Key Bookmarks, Highlights & Quick Notes
-- [ ] **09** — Live Speed-Adjusted ETA, Hardware Media Keys & Kokoro Voice Blending
+- [x] **09** — Live Speed-Adjusted ETA & Hardware Media Keys (`MediaSession API`)
