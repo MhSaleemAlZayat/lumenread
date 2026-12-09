@@ -71,5 +71,21 @@
     "completeMessage": "Reading sprint complete — take a 5-minute break or keep reading.",
     "continue": "Continue",
     "dismiss": "Dismiss"
+  },
+  "bookmarks": {
+    "title": "Bookmarks & Notes",
+    "close": "Close bookmarks sidebar",
+    "toggleTooltip": "Bookmarks & Highlights (press B to bookmark, H to highlight)",
+    "shortcutHint": "Tip: Press B to bookmark or H to highlight the active sentence while listening.",
+    "empty": "No bookmarks or highlights yet.",
+    "pageLabel": "Page {{page}}",
+    "editNote": "Edit note",
+    "delete": "Delete bookmark",
+    "notePlaceholder": "Add a quick note...",
+    "saveNote": "Save",
+    "bookmarkSaved": "Bookmarked current sentence (B)",
+    "highlightSaved": "Highlighted current sentence (H)",
+    "selectSentenceFirst": "Click a sentence first to bookmark or highlight it.",
+    "saveFailed": "Could not save bookmark."
   }
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useTranslation } from 'react-i18next';
 import {
   ArrowLeft,
+  Bookmark,
   ChevronLeft,
   ChevronRight,
   Filter,
@@ -15,13 +16,21 @@ import {
 import * as pdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { AudioQueueController } from '../../services/audioQueue';
+import {
+  createBookmark,
+  deleteBookmark,
+  listBookmarks,
+  updateBookmark,
+} from '../../services/bookmarksApi';
 import { getReadingProgress, saveReadingProgress } from '../../services/progressApi';
 import { computeSkippedSentenceIds } from '../../services/smartTextFilter';
 import { listVoices } from '../../services/ttsApi';
+import type { BookmarkDto, BookmarkKind } from '../../types/bookmark';
 import type { BookDto } from '../../types/library';
 import type { ReadingProgressDto, ThemeMode } from '../../types/progress';
 import type { PageSentence } from '../../types/reader';
 import type { VoiceDto } from '../../types/tts';
+import { BookmarksSidebar } from '../bookmarks/BookmarksSidebar';
 import { PlayerBar } from '../player/PlayerBar';
 import { PdfPage, type FocusDimIntensity } from './PdfPage';
 import { SprintTimer } from './SprintTimer';
@@ -67,6 +76,9 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
   const [skipHeaders, setSkipHeaders] = useState(true);
   const [contextRewind, setContextRewind] = useState(true);
   const [sprintDoneBanner, setSprintDoneBanner] = useState(false);
+  const [bookmarks, setBookmarks] = useState<BookmarkDto[]>([]);
+  const [showBookmarks, setShowBookmarks] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const queueRef = useRef<AudioQueueController | null>(null);
@@ -76,6 +88,8 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
   const anchorUnlockTimerRef = useRef<number | null>(null);
   const prevScaleRef = useRef(scale);
   const activeSentenceRef = useRef<PageSentence | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const pendingBookmarkJumpRef = useRef<{ pageNumber: number; sentenceIndex: number } | null>(null);
   const latestStateRef = useRef({
     pageNumber: 1,
     sentenceIndex: 0,
@@ -148,6 +162,67 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
 
     return () => controller.abort();
   }, [book.id, book.detectedLanguage]);
+
+  // Load bookmarks & highlights for this book
+  useEffect(() => {
+    const controller = new AbortController();
+    void listBookmarks(book.id, controller.signal)
+      .then((items) => setBookmarks(items))
+      .catch(() => {
+        // Ignore if offline
+      });
+    return () => controller.abort();
+  }, [book.id]);
+
+  const showToast = useCallback((message: string) => {
+    setToastMessage(message);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMessage(null);
+      toastTimerRef.current = null;
+    }, 2200);
+  }, []);
+
+  const handleSaveCurrentSentence = useCallback(
+    async (kind: BookmarkKind) => {
+      const sentence = activeSentenceRef.current;
+      if (!sentence) {
+        showToast(t('bookmarks.selectSentenceFirst'));
+        return;
+      }
+
+      try {
+        const created = await createBookmark(book.id, {
+          pageNumber: sentence.pageNumber,
+          sentenceIndex: sentence.sentenceIndex,
+          textSnippet: sentence.text,
+          kind,
+          color: kind === 1 ? 'emerald' : 'amber',
+        });
+        setBookmarks((prev) =>
+          [...prev, created].sort(
+            (a, b) => a.pageNumber - b.pageNumber || a.sentenceIndex - b.sentenceIndex,
+          ),
+        );
+        showToast(kind === 1 ? t('bookmarks.highlightSaved') : t('bookmarks.bookmarkSaved'));
+      } catch {
+        showToast(t('bookmarks.saveFailed'));
+      }
+    },
+    [book.id, showToast, t],
+  );
+
+  const highlightedSentenceIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const b of bookmarks) {
+      if (b.kind === 1) {
+        ids.add(`p${b.pageNumber}-s${b.sentenceIndex}`);
+      }
+    }
+    return ids;
+  }, [bookmarks]);
 
   // Load PDF document
   useEffect(() => {
@@ -226,6 +301,15 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
       }
       pendingResumeRef.current = null;
     }
+
+    const pendingJump = pendingBookmarkJumpRef.current;
+    if (pendingJump && pendingJump.pageNumber === pageNum) {
+      const target = sentences[pendingJump.sentenceIndex] ?? sentences[0] ?? null;
+      if (target) {
+        setActiveSentence(target);
+      }
+      pendingBookmarkJumpRef.current = null;
+    }
   }, []);
 
   const handleSelectSentence = useCallback(
@@ -296,12 +380,18 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
       } else if (e.key === 'f' || e.key === 'F') {
         e.preventDefault();
         setFocusMode((prev) => !prev);
+      } else if (e.key === 'b' || e.key === 'B') {
+        e.preventDefault();
+        void handleSaveCurrentSentence(0);
+      } else if (e.key === 'h' || e.key === 'H') {
+        e.preventDefault();
+        void handleSaveCurrentSentence(1);
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [speed, handleSpeedChange]);
+  }, [speed, handleSpeedChange, handleSaveCurrentSentence]);
 
   const jumpToPage = useCallback(
     (targetPage: number) => {
@@ -480,6 +570,42 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
     };
   }, [book.id]);
 
+  const handleJumpToBookmark = useCallback(
+    (item: BookmarkDto) => {
+      const pageSentences = sentencesByPage[item.pageNumber];
+      const existing = pageSentences?.[item.sentenceIndex];
+      if (existing) {
+        setActiveSentence(existing);
+        if (selectedVoiceId) {
+          void queueRef.current?.playFromSentence(existing.id);
+        }
+      } else {
+        pendingBookmarkJumpRef.current = {
+          pageNumber: item.pageNumber,
+          sentenceIndex: item.sentenceIndex,
+        };
+      }
+      jumpToPage(item.pageNumber);
+    },
+    [sentencesByPage, selectedVoiceId, jumpToPage],
+  );
+
+  const handleUpdateBookmarkNote = useCallback(
+    async (bookmarkId: string, note: string) => {
+      const updated = await updateBookmark(book.id, bookmarkId, { note });
+      setBookmarks((prev) => prev.map((b) => (b.id === bookmarkId ? updated : b)));
+    },
+    [book.id],
+  );
+
+  const handleDeleteBookmark = useCallback(
+    async (bookmarkId: string) => {
+      await deleteBookmark(book.id, bookmarkId);
+      setBookmarks((prev) => prev.filter((b) => b.id !== bookmarkId));
+    },
+    [book.id],
+  );
+
   const pageNumbers = useMemo(
     () => Array.from({ length: pageCount }, (_, i) => i + 1),
     [pageCount],
@@ -652,42 +778,76 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
               onCancelPendingPause={handleCancelPendingPause}
             />
           </div>
+
+          <button
+            type="button"
+            onClick={() => setShowBookmarks((prev) => !prev)}
+            aria-pressed={showBookmarks}
+            title={t('bookmarks.toggleTooltip')}
+            className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+              showBookmarks
+                ? 'border-amber-500/70 bg-amber-500/20 text-amber-200'
+                : 'border-slate-700 bg-slate-800 text-slate-300 hover:border-indigo-500'
+            }`}
+          >
+            <Bookmark className="h-3.5 w-3.5" />
+            <span>{bookmarks.length}</span>
+          </button>
         </div>
       </div>
 
-      <div ref={scrollContainerRef} className="flex-1 overflow-auto bg-slate-950 px-4 py-6">
-        {loading && (
-          <p className="mt-16 text-center text-sm text-slate-400">{t('reader.loadingPdf')}</p>
-        )}
-
-        {error && (
-          <div className="mx-auto mt-8 max-w-md rounded-xl border border-rose-800 bg-rose-950/50 px-4 py-3 text-center text-sm text-rose-200">
-            {error}
+      <div className="relative flex flex-1 overflow-hidden">
+        {toastMessage && (
+          <div className="pointer-events-none fixed bottom-24 start-1/2 z-40 -translate-x-1/2 rounded-full border border-indigo-500/40 bg-slate-900/95 px-4 py-1.5 text-xs font-medium text-slate-100 shadow-lg backdrop-blur">
+            {toastMessage}
           </div>
         )}
 
-        {pdf && !loading && (
-          <div className="flex flex-col items-center gap-6">
-            {pageNumbers.map((pageNum) => (
-              <PdfPage
-                key={pageNum}
-                pdf={pdf}
-                pageNumber={pageNum}
-                scale={scale}
-                defaultWidth={baseSize.width}
-                defaultHeight={baseSize.height}
-                defaultLanguage={bookLanguage}
-                activeSentenceId={activeSentence?.id ?? null}
-                focusMode={focusMode}
-                focusDimIntensity={focusDimIntensity}
-                themeMode={themeMode}
-                skippedSentenceIds={skippedSentenceIds}
-                onBecomeVisible={handleVisiblePage}
-                onSentencesExtracted={handleSentencesExtracted}
-                onSelectSentence={handleSelectSentence}
-              />
-            ))}
-          </div>
+        <div ref={scrollContainerRef} className="flex-1 overflow-auto bg-slate-950 px-4 py-6">
+          {loading && (
+            <p className="mt-16 text-center text-sm text-slate-400">{t('reader.loadingPdf')}</p>
+          )}
+
+          {error && (
+            <div className="mx-auto mt-8 max-w-md rounded-xl border border-rose-800 bg-rose-950/50 px-4 py-3 text-center text-sm text-rose-200">
+              {error}
+            </div>
+          )}
+
+          {pdf && !loading && (
+            <div className="flex flex-col items-center gap-6">
+              {pageNumbers.map((pageNum) => (
+                <PdfPage
+                  key={pageNum}
+                  pdf={pdf}
+                  pageNumber={pageNum}
+                  scale={scale}
+                  defaultWidth={baseSize.width}
+                  defaultHeight={baseSize.height}
+                  defaultLanguage={bookLanguage}
+                  activeSentenceId={activeSentence?.id ?? null}
+                  focusMode={focusMode}
+                  focusDimIntensity={focusDimIntensity}
+                  themeMode={themeMode}
+                  skippedSentenceIds={skippedSentenceIds}
+                  highlightedSentenceIds={highlightedSentenceIds}
+                  onBecomeVisible={handleVisiblePage}
+                  onSentencesExtracted={handleSentencesExtracted}
+                  onSelectSentence={handleSelectSentence}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+
+        {showBookmarks && (
+          <BookmarksSidebar
+            bookmarks={bookmarks}
+            onJumpTo={handleJumpToBookmark}
+            onUpdateNote={handleUpdateBookmarkNote}
+            onDelete={handleDeleteBookmark}
+            onClose={() => setShowBookmarks(false)}
+          />
         )}
       </div>
 

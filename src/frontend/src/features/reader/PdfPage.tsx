@@ -30,6 +30,7 @@ interface PdfPageProps {
   focusDimIntensity: FocusDimIntensity;
   themeMode: ThemeMode;
   skippedSentenceIds?: Set<string>;
+  highlightedSentenceIds?: Set<string>;
   onBecomeVisible?: (pageNumber: number) => void;
   onSentencesExtracted?: (pageNumber: number, sentences: PageSentence[]) => void;
   onSelectSentence?: (sentence: PageSentence) => void;
@@ -58,6 +59,7 @@ export function PdfPage({
   focusDimIntensity,
   themeMode,
   skippedSentenceIds,
+  highlightedSentenceIds,
   onBecomeVisible,
   onSentencesExtracted,
   onSelectSentence,
@@ -262,6 +264,7 @@ export function PdfPage({
               const isActive = sentence.id === activeSentenceId;
               const isHovered = sentence.id === hoveredSentenceId;
               const isSkipped = skippedSentenceIds?.has(sentence.id) ?? false;
+              const isSavedHighlight = highlightedSentenceIds?.has(sentence.id) ?? false;
 
               return sentence.boxes.map((box, boxIdx) => (
                 <button
@@ -281,11 +284,13 @@ export function PdfPage({
                   className={`pointer-events-auto absolute cursor-pointer rounded-sm transition-colors focus:outline-none ${
                     isActive
                       ? 'bg-amber-300/45 ring-2 ring-amber-400/80'
-                      : isHovered
-                        ? isSkipped
-                          ? 'bg-slate-400/15 ring-1 ring-dashed ring-slate-400/60'
-                          : 'bg-indigo-400/20'
-                        : 'bg-transparent'
+                      : isSavedHighlight
+                        ? 'bg-emerald-300/35 ring-1 ring-emerald-400/60'
+                        : isHovered
+                          ? isSkipped
+                            ? 'bg-slate-400/15 ring-1 ring-dashed ring-slate-400/60'
+                            : 'bg-indigo-400/20'
+                          : 'bg-transparent'
                   }`}
                 />
               ));
