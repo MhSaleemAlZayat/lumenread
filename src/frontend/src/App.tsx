@@ -1,10 +1,14 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Headphones, Languages } from 'lucide-react';
 import { applyDocumentDirection, type UiLanguage } from './i18n';
 import { LibraryView } from './features/library/LibraryView';
+import { PdfReader } from './features/reader/PdfReader';
+import type { BookDto } from './types/library';
 
 export function App() {
   const { t, i18n } = useTranslation();
+  const [activeBook, setActiveBook] = useState<BookDto | null>(null);
 
   const toggleLanguage = () => {
     const next: UiLanguage = i18n.language === 'ar' ? 'en' : 'ar';
@@ -40,7 +44,11 @@ export function App() {
       </header>
 
       <main>
-        <LibraryView />
+        {activeBook ? (
+          <PdfReader book={activeBook} onBack={() => setActiveBook(null)} />
+        ) : (
+          <LibraryView onOpenBook={setActiveBook} />
+        )}
       </main>
     </div>
   );
