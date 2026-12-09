@@ -47,7 +47,9 @@
     "themeSepia": "Sepia",
     "themeDark": "Dark",
     "skipHeaders": "Skip headers",
-    "skipHeadersTooltip": "Automatically skip repeating headers, footers, and page numbers"
+    "skipHeadersTooltip": "Automatically skip repeating headers, footers, and page numbers",
+    "contextRewind": "Auto-rewind",
+    "contextRewindTooltip": "Rewind 1 sentence when resuming after a 5+ minute pause"
   },
   "player": {
     "play": "Play (Space)",

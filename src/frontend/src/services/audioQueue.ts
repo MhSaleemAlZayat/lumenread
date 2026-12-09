@@ -20,6 +20,14 @@ interface BufferedEntry {
 }
 
 const LOOKAHEAD_COUNT = 2;
+const DEFAULT_REWIND_PAUSE_MS = 5 * 60 * 1000; // 5 minutes
+
+export interface AudioQueueOptions {
+  contextRewindEnabled?: boolean;
+  rewindSentences?: number;
+  rewindThresholdMs?: number;
+  now?: () => number;
+}
 
 export class AudioQueueController {
   private sentences: PageSentence[] = [];
@@ -27,6 +35,13 @@ export class AudioQueueController {
   private voiceId: string | null = null;
   private speed = 1.0;
   private isPlaying = false;
+  private contextRewindEnabled: boolean;
+  private rewindSentences: number;
+  private readonly rewindThresholdMs: number;
+  private readonly now: () => number;
+  private lastPausedAtMs: number | null = null;
+  private pendingPauseAfterSentence = false;
+  private onGracefulPause: (() => void) | null = null;
 
   private readonly buffer = new Map<string, BufferedEntry>();
   private readonly pendingControllers = new Map<string, AbortController>();
@@ -37,9 +52,51 @@ export class AudioQueueController {
   private readonly callbacks: AudioQueueCallbacks;
   private readonly synthesize: SynthesizeFn;
 
-  constructor(callbacks: AudioQueueCallbacks, synthesize: SynthesizeFn = synthesizeSentence) {
+  constructor(
+    callbacks: AudioQueueCallbacks,
+    synthesize: SynthesizeFn = synthesizeSentence,
+    options: AudioQueueOptions = {},
+  ) {
     this.callbacks = callbacks;
     this.synthesize = synthesize;
+    this.contextRewindEnabled = options.contextRewindEnabled ?? true;
+    this.rewindSentences = Math.max(1, Math.min(2, options.rewindSentences ?? 1));
+    this.rewindThresholdMs = options.rewindThresholdMs ?? DEFAULT_REWIND_PAUSE_MS;
+    this.now = options.now ?? (() => Date.now());
+  }
+
+  setContextRewind(enabled: boolean, sentences = 1): void {
+    this.contextRewindEnabled = enabled;
+    this.rewindSentences = Math.max(1, Math.min(2, sentences));
+  }
+
+  /**
+   * Marks the restored sentence position as paused long enough to trigger context rewind
+   * when the user first presses Play after reopening a book.
+   */
+  setRestoredPosition(sentenceId: string): void {
+    const idx = this.sentences.findIndex((s) => s.id === sentenceId);
+    if (idx >= 0) {
+      this.currentIndex = idx;
+      this.lastPausedAtMs = this.now() - this.rewindThresholdMs - 1;
+    }
+  }
+
+  /**
+   * Requests a gentle pause after the currently playing sentence finishes naturally.
+   */
+  requestPauseAfterCurrentSentence(onPaused?: () => void): void {
+    if (!this.isPlaying) {
+      onPaused?.();
+      return;
+    }
+    this.pendingPauseAfterSentence = true;
+    this.onGracefulPause = onPaused ?? null;
+  }
+
+  cancelPendingGracefulPause(): void {
+    this.pendingPauseAfterSentence = false;
+    this.onGracefulPause = null;
   }
 
   setSentences(sentences: PageSentence[]): void {
@@ -134,6 +191,23 @@ export class AudioQueueController {
     audio.onended = () => {
       if (generation !== this.playGeneration) return;
       this.evictSentence(sentence.id);
+
+      if (this.pendingPauseAfterSentence) {
+        this.pendingPauseAfterSentence = false;
+        const cb = this.onGracefulPause;
+        this.onGracefulPause = null;
+        this.isPlaying = false;
+        this.activeAudio = null;
+        this.lastPausedAtMs = this.now();
+        if (this.currentIndex + 1 < this.sentences.length) {
+          this.currentIndex += 1;
+          this.callbacks.onActiveSentenceChange(this.sentences[this.currentIndex]);
+        }
+        this.callbacks.onPlaybackStateChange(false, false);
+        cb?.();
+        return;
+      }
+
       if (this.currentIndex + 1 < this.sentences.length) {
         void this.playFromIndex(this.currentIndex + 1);
       } else {
@@ -165,6 +239,20 @@ export class AudioQueueController {
   togglePlayPause(): void {
     if (this.isPlaying) {
       this.pause();
+      return;
+    }
+
+    const shouldRewind =
+      this.contextRewindEnabled &&
+      this.lastPausedAtMs !== null &&
+      this.currentIndex > 0 &&
+      this.now() - this.lastPausedAtMs >= this.rewindThresholdMs;
+
+    this.lastPausedAtMs = null;
+
+    if (shouldRewind) {
+      const targetIndex = Math.max(0, this.currentIndex - this.rewindSentences);
+      void this.playFromIndex(targetIndex);
     } else if (this.activeAudio && this.currentIndex >= 0) {
       this.isPlaying = true;
       this.callbacks.onPlaybackStateChange(true, false);
@@ -177,6 +265,7 @@ export class AudioQueueController {
 
   pause(): void {
     this.isPlaying = false;
+    this.lastPausedAtMs = this.now();
     this.activeAudio?.pause();
     this.callbacks.onPlaybackStateChange(false, false);
   }

@@ -14,10 +14,15 @@ function makeSentence(index: number, text: string): PageSentence {
 }
 
 class FakeAudio {
+  static latest: FakeAudio | null = null;
   playbackRate = 1;
   onended: (() => void) | null = null;
   onerror: (() => void) | null = null;
   paused = false;
+
+  constructor() {
+    FakeAudio.latest = this;
+  }
 
   play(): Promise<void> {
     this.paused = false;
@@ -115,5 +120,83 @@ describe('AudioQueueController', () => {
 
     expect(capturedSignal).not.toBeNull();
     expect(capturedSignal!.aborted).toBe(true);
+  });
+
+  it('rewinds 1 sentence after a 5+ minute pause, but resumes in place after a short pause', async () => {
+    let clock = 1_000_000;
+    const synthesize = vi.fn(async () => new Blob(['wav'], { type: 'audio/wav' }));
+    const activeIds: string[] = [];
+
+    const queue = new AudioQueueController(
+      {
+        onActiveSentenceChange: (s) => activeIds.push(s.id),
+        onPlaybackStateChange: () => {},
+        onError: () => {},
+      },
+      synthesize,
+      { contextRewindEnabled: true, rewindSentences: 1, rewindThresholdMs: 300_000, now: () => clock },
+    );
+
+    queue.setSentences([
+      makeSentence(0, 'Zero.'),
+      makeSentence(1, 'One.'),
+      makeSentence(2, 'Two.'),
+    ]);
+    queue.setVoice('en_US-amy-medium');
+
+    await queue.playFromIndex(2);
+    expect(activeIds).toEqual(['p1-s2']);
+
+    // Short pause (10 seconds): should resume without rewinding
+    queue.pause();
+    clock += 10_000;
+    queue.togglePlayPause();
+    expect(activeIds).toEqual(['p1-s2']);
+
+    // Long pause (6 minutes): should rewind to sentence 1
+    queue.pause();
+    clock += 360_000;
+    queue.togglePlayPause();
+    await Promise.resolve();
+    expect(activeIds[activeIds.length - 1]).toBe('p1-s1');
+
+    queue.dispose();
+  });
+
+  it('pauses gracefully after the active sentence finishes when requested', async () => {
+    const synthesize = vi.fn(async () => new Blob(['wav'], { type: 'audio/wav' }));
+    let playing = false;
+    let gracefulFired = false;
+
+    const queue = new AudioQueueController(
+      {
+        onActiveSentenceChange: () => {},
+        onPlaybackStateChange: (p) => {
+          playing = p;
+        },
+        onError: () => {},
+      },
+      synthesize,
+    );
+
+    queue.setSentences([makeSentence(0, 'First.'), makeSentence(1, 'Second.')]);
+    queue.setVoice('en_US-amy-medium');
+
+    await queue.playFromIndex(0);
+    expect(playing).toBe(true);
+
+    queue.requestPauseAfterCurrentSentence(() => {
+      gracefulFired = true;
+    });
+
+    // Still playing until current sentence finishes
+    expect(playing).toBe(true);
+    expect(gracefulFired).toBe(false);
+
+    FakeAudio.latest?.onended?.();
+    expect(playing).toBe(false);
+    expect(gracefulFired).toBe(true);
+
+    queue.dispose();
   });
 });
