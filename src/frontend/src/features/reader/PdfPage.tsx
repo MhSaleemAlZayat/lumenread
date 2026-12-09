@@ -31,7 +31,6 @@ interface PdfPageProps {
   themeMode: ThemeMode;
   skippedSentenceIds?: Set<string>;
   highlightedSentenceIds?: Set<string>;
-  onBecomeVisible?: (pageNumber: number) => void;
   onSentencesExtracted?: (pageNumber: number, sentences: PageSentence[]) => void;
   onSelectSentence?: (sentence: PageSentence) => void;
 }
@@ -60,7 +59,6 @@ export function PdfPage({
   themeMode,
   skippedSentenceIds,
   highlightedSentenceIds,
-  onBecomeVisible,
   onSentencesExtracted,
   onSelectSentence,
 }: PdfPageProps) {
@@ -97,25 +95,12 @@ export function PdfPage({
       { rootMargin: '600px 0px' },
     );
 
-    const visibilityObserver = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting && onBecomeVisible) {
-            onBecomeVisible(pageNumber);
-          }
-        }
-      },
-      { threshold: 0.5 },
-    );
-
     renderObserver.observe(el);
-    visibilityObserver.observe(el);
 
     return () => {
       renderObserver.disconnect();
-      visibilityObserver.disconnect();
     };
-  }, [pageNumber, onBecomeVisible]);
+  }, [pageNumber]);
 
   useEffect(() => {
     if (!shouldRender) return;

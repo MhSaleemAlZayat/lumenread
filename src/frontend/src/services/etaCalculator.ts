@@ -26,16 +26,6 @@ export function estimateReadingEta(
   const safeSpeed = Math.max(0.5, Math.min(2.5, speed));
   const effectiveWpm = (language === 'ar' ? BASE_WPM_AR : BASE_WPM_EN) * safeSpeed;
 
-  const activeIdx = activeSentenceId
-    ? Math.max(0, sentences.findIndex((s) => s.id === activeSentenceId))
-    : 0;
-
-  // Remaining words on the current page from the active sentence onward
-  const remainingOnPageWords = sentences
-    .slice(activeIdx)
-    .filter((s) => s.pageNumber === currentPage)
-    .reduce((sum, s) => sum + countWords(s.text), 0);
-
   // Average words per extracted page to extrapolate unread pages accurately
   const wordsByPage = new Map<number, number>();
   for (const s of sentences) {
@@ -50,6 +40,19 @@ export function estimateReadingEta(
     }
     avgWordsPerPage = Math.max(40, totalExtractedWords / wordsByPage.size);
   }
+
+  // Remaining words on the current page from the active sentence onward
+  const hasCurrentPageSentences = wordsByPage.has(currentPage);
+  const activeIdx = activeSentenceId
+    ? Math.max(0, sentences.findIndex((s) => s.id === activeSentenceId))
+    : 0;
+
+  const remainingOnPageWords = hasCurrentPageSentences
+    ? sentences
+        .slice(activeIdx)
+        .filter((s) => s.pageNumber === currentPage)
+        .reduce((sum, s) => sum + countWords(s.text), 0)
+    : avgWordsPerPage;
 
   const remainingPagesAfterCurrent = Math.max(0, totalPages - currentPage);
   const totalRemainingWords =
