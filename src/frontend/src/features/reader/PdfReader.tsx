@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ArrowLeft,
@@ -72,6 +72,10 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
   const queueRef = useRef<AudioQueueController | null>(null);
   const pendingResumeRef = useRef<ReadingProgressDto | null>(null);
   const progressLoadedRef = useRef(false);
+  const isAnchoringRef = useRef(false);
+  const anchorUnlockTimerRef = useRef<number | null>(null);
+  const prevScaleRef = useRef(scale);
+  const activeSentenceRef = useRef<PageSentence | null>(null);
   const latestStateRef = useRef({
     pageNumber: 1,
     sentenceIndex: 0,
@@ -314,9 +318,91 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
   );
 
   const handleVisiblePage = useCallback((pageNum: number) => {
+    if (isAnchoringRef.current) return;
     setCurrentPage(pageNum);
     setPageInput(String(pageNum));
   }, []);
+
+  const anchorToCurrentPosition = useCallback(() => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+
+    isAnchoringRef.current = true;
+    if (anchorUnlockTimerRef.current !== null) {
+      window.clearTimeout(anchorUnlockTimerRef.current);
+    }
+
+    const active = activeSentenceRef.current;
+    const targetPage = active?.pageNumber ?? latestStateRef.current.pageNumber;
+
+    window.requestAnimationFrame(() => {
+      const sentenceEl = active
+        ? container.querySelector<HTMLElement>(`[data-sentence-id="${active.id}"]`)
+        : null;
+
+      if (sentenceEl) {
+        sentenceEl.scrollIntoView({ behavior: 'instant', block: 'center' });
+      } else {
+        const pageEl = container.querySelector<HTMLElement>(
+          `[data-page-number="${targetPage}"]`,
+        );
+        pageEl?.scrollIntoView({ behavior: 'instant', block: 'start' });
+      }
+
+      setCurrentPage(targetPage);
+      setPageInput(String(targetPage));
+
+      anchorUnlockTimerRef.current = window.setTimeout(() => {
+        isAnchoringRef.current = false;
+        anchorUnlockTimerRef.current = null;
+      }, 180);
+    });
+  }, []);
+
+  // Preserve current page / active sentence when zooming in, out, or resetting
+  useLayoutEffect(() => {
+    if (prevScaleRef.current === scale) return;
+    prevScaleRef.current = scale;
+    if (!pdf || loading) return;
+    anchorToCurrentPosition();
+  }, [scale, pdf, loading, anchorToCurrentPosition]);
+
+  // Preserve current page / active sentence when window is maximized, minimized, or resized
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container || !pdf || loading) return;
+
+    let lastWidth = container.clientWidth;
+    let lastHeight = container.clientHeight;
+    let resizeTimer: number | null = null;
+
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      const { width, height } = entry.contentRect;
+      if (Math.abs(width - lastWidth) < 2 && Math.abs(height - lastHeight) < 2) {
+        return;
+      }
+      lastWidth = width;
+      lastHeight = height;
+
+      isAnchoringRef.current = true;
+      if (resizeTimer !== null) {
+        window.clearTimeout(resizeTimer);
+      }
+      resizeTimer = window.setTimeout(() => {
+        anchorToCurrentPosition();
+        resizeTimer = null;
+      }, 60);
+    });
+
+    observer.observe(container);
+    return () => {
+      observer.disconnect();
+      if (resizeTimer !== null) window.clearTimeout(resizeTimer);
+      if (anchorUnlockTimerRef.current !== null) window.clearTimeout(anchorUnlockTimerRef.current);
+    };
+  }, [pdf, loading, anchorToCurrentPosition]);
 
   // Scroll to saved page once PDF pages are mounted
   useEffect(() => {
@@ -329,8 +415,9 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
     return () => window.clearTimeout(timer);
   }, [pdf, loading, jumpToPage]);
 
-  // Keep latest state ref synced for keepalive flush on unmount/tab close
+  // Keep latest state ref synced for keepalive flush & resize/zoom anchoring
   useEffect(() => {
+    activeSentenceRef.current = activeSentence;
     latestStateRef.current = {
       pageNumber: activeSentence?.pageNumber ?? currentPage,
       sentenceIndex: activeSentence?.sentenceIndex ?? 0,
