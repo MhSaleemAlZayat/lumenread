@@ -30,6 +30,30 @@ public sealed class GetBookByIdHandler(IBookRepository bookRepository)
     }
 }
 
+public sealed record BookFileStreamResult(Stream Content, string FileName);
+
+public sealed class GetBookFileHandler(
+    IBookRepository bookRepository,
+    IFileStorageService fileStorage)
+{
+    public async Task<Result<BookFileStreamResult>> HandleAsync(Guid bookId, CancellationToken ct)
+    {
+        var book = await bookRepository.GetByIdAsync(bookId, ct);
+        if (book is null)
+        {
+            return Result.Failure<BookFileStreamResult>(BookErrors.NotFound);
+        }
+
+        var stream = await fileStorage.OpenReadAsync(book.StorageKey, ct);
+        if (stream is null)
+        {
+            return Result.Failure<BookFileStreamResult>(BookErrors.NotFound);
+        }
+
+        return Result.Success(new BookFileStreamResult(stream, book.OriginalFileName));
+    }
+}
+
 public sealed class DeleteBookHandler(
     IBookRepository bookRepository,
     IFileStorageService fileStorage,
