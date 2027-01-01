@@ -123,7 +123,8 @@
     "skipHeaders": "Skip headers",
     "skipHeadersTooltip": "Automatically skip repeating headers, footers, and page numbers",
     "contextRewind": "Auto-rewind",
-    "contextRewindTooltip": "Rewind 1 sentence when resuming after a 5+ minute pause"
+    "contextRewindTooltip": "Rewind 1 sentence when resuming after a 5+ minute pause",
+    "corruptedTextWarning": "This PDF appears to use non-standard font encoding (missing Unicode map), so read-aloud text may sound garbled. Try an OCR-processed PDF copy if available."
   },
   "player": {
     "play": "Play (Space)",
