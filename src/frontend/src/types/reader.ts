@@ -21,4 +21,6 @@ export interface RawPdfTextItem {
   transform: number[];
   width: number;
   height: number;
+  /** Optional text direction hint from PDF.js ('ltr' | 'rtl' | 'ttb') */
+  dir?: string;
 }
