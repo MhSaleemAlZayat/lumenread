@@ -86,6 +86,74 @@ public sealed class LibraryEndpointsTests : IDisposable
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
     }
 
+    [Fact]
+    public async Task UploadWithMetadata_AndUpdateMetadata_EndToEnd_ShouldPersist()
+    {
+        using var client = _factory.CreateClient();
+        var pdfBytes = "%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF"u8.ToArray();
+
+        using var form = new MultipartFormDataContent();
+        var fileContent = new ByteArrayContent(pdfBytes);
+        fileContent.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
+        form.Add(fileContent, "file", "algorithms.pdf");
+        form.Add(new StringContent("Introduction to Algorithms"), "title");
+        form.Add(new StringContent("en"), "language");
+        form.Add(new StringContent("1312"), "pageCount");
+        form.Add(new StringContent("Algorithms"), "category");
+        form.Add(new StringContent("Thomas H. Cormen"), "author");
+        form.Add(new StringContent("MIT Press"), "publisher");
+        form.Add(new StringContent("2022"), "publishedDate");
+        form.Add(new StringContent("4th Edition"), "edition");
+        form.Add(new StringContent("978-0262046305"), "isbn");
+        form.Add(new StringContent("Classic algorithms textbook"), "description");
+        form.Add(new StringContent("algorithms, data structures"), "tags");
+
+        var uploadRes = await client.PostAsync("/api/books", form);
+        Assert.Equal(HttpStatusCode.Created, uploadRes.StatusCode);
+
+        var created = await uploadRes.Content.ReadFromJsonAsync<BookDto>();
+        Assert.NotNull(created);
+        Assert.Equal("Algorithms", created.Category);
+        Assert.Equal("Thomas H. Cormen", created.Author);
+        Assert.Equal("MIT Press", created.Publisher);
+        Assert.Equal("2022", created.PublishedDate);
+        Assert.Equal("4th Edition", created.Edition);
+        Assert.Equal("978-0262046305", created.Isbn);
+        Assert.Equal("Classic algorithms textbook", created.Description);
+        Assert.Equal("algorithms, data structures", created.Tags);
+
+        var putRes = await client.PutAsJsonAsync($"/api/books/{created.Id}", new
+        {
+            title = "CLRS 4e",
+            language = "en",
+            pageCount = 1312,
+            category = "Computer Science",
+            author = "Cormen, Leiserson, Rivest, Stein",
+            publisher = "MIT Press",
+            publishedDate = "2022-04",
+            edition = "4th Edition",
+            isbn = "978-0262046305",
+            description = "Updated summary",
+            tags = "algorithms, cs"
+        });
+        Assert.Equal(HttpStatusCode.OK, putRes.StatusCode);
+
+        var updated = await putRes.Content.ReadFromJsonAsync<BookDto>();
+        Assert.NotNull(updated);
+        Assert.Equal("CLRS 4e", updated.Title);
+        Assert.Equal("Computer Science", updated.Category);
+        Assert.Equal("Cormen, Leiserson, Rivest, Stein", updated.Author);
+
+        var invalidLangRes = await client.PutAsJsonAsync($"/api/books/{created.Id}", new
+        {
+            title = "CLRS 4e",
+            language = "fr",
+            pageCount = 1312
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, invalidLangRes.StatusCode);
+        Assert.Equal("application/problem+json", invalidLangRes.Content.Headers.ContentType?.MediaType);
+    }
+
     public void Dispose()
     {
         _factory.Dispose();

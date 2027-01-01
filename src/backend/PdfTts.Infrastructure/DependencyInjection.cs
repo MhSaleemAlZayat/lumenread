@@ -22,12 +22,14 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        var connectionString = configuration.GetConnectionString("DefaultConnection")
-            ?? "Data Source=data/pdftts.db";
-
-        EnsureSqliteDirectoryExists(connectionString);
-
-        services.AddDbContext<AppDbContext>(options => options.UseSqlite(connectionString));
+        services.AddDbContext<AppDbContext>((sp, options) =>
+        {
+            var resolvedConfig = sp.GetRequiredService<IConfiguration>();
+            var connectionString = resolvedConfig.GetConnectionString("DefaultConnection")
+                ?? "Data Source=data/pdftts.db";
+            EnsureSqliteDirectoryExists(connectionString);
+            options.UseSqlite(connectionString);
+        });
 
         services.Configure<LocalStorageOptions>(options =>
         {

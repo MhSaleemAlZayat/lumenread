@@ -47,7 +47,8 @@ public sealed class UploadBookHandler(
             command.FileSizeBytes,
             command.PageCount,
             command.DetectedLanguage,
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow,
+            command.Metadata);
 
         if (bookResult.IsFailure)
         {

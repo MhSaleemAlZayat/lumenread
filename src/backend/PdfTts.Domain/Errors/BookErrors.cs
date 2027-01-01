@@ -12,4 +12,8 @@ public static class BookErrors
     public static readonly Error FileTooLarge = new("Book.FileTooLarge", "Uploaded PDF file exceeds the 150 MB limit.");
     public static readonly Error InvalidStorageKey = new("Book.InvalidStorageKey", "Storage key cannot be empty.");
     public static readonly Error InvalidPageCount = new("Book.InvalidPageCount", "Page count cannot be negative.");
+    public static readonly Error InvalidLanguage = new("Book.InvalidLanguage", "Book language must be 'en' or 'ar'.");
+
+    public static Error MetadataFieldTooLong(string fieldName, int maxLength) =>
+        new("Book.MetadataFieldTooLong", $"{fieldName} cannot exceed {maxLength} characters.");
 }
