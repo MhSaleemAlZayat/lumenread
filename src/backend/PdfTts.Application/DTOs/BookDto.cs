@@ -11,7 +11,15 @@ public sealed record BookDto(
     int PageCount,
     SupportedLanguage DetectedLanguage,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset LastOpenedAtUtc)
+    DateTimeOffset LastOpenedAtUtc,
+    string? Category = null,
+    string? Author = null,
+    string? Publisher = null,
+    string? PublishedDate = null,
+    string? Edition = null,
+    string? Isbn = null,
+    string? Description = null,
+    string? Tags = null)
 {
     public static BookDto FromEntity(Book book) => new(
         book.Id,
@@ -21,5 +29,13 @@ public sealed record BookDto(
         book.PageCount,
         book.DetectedLanguage,
         book.CreatedAtUtc,
-        book.LastOpenedAtUtc);
+        book.LastOpenedAtUtc,
+        book.Category,
+        book.Author,
+        book.Publisher,
+        book.PublishedDate,
+        book.Edition,
+        book.Isbn,
+        book.Description,
+        book.Tags);
 }

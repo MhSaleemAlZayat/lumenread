@@ -14,7 +14,7 @@ public sealed class BookConfiguration : IEntityTypeConfiguration<Book>
 
         builder.Property(b => b.Title)
             .IsRequired()
-            .HasMaxLength(500);
+            .HasMaxLength(Book.MaxTitleLength);
 
         builder.Property(b => b.OriginalFileName)
             .IsRequired()
@@ -29,9 +29,34 @@ public sealed class BookConfiguration : IEntityTypeConfiguration<Book>
             .HasMaxLength(10)
             .IsRequired();
 
+        builder.Property(b => b.Category)
+            .HasMaxLength(Book.MaxCategoryLength);
+
+        builder.Property(b => b.Author)
+            .HasMaxLength(Book.MaxAuthorLength);
+
+        builder.Property(b => b.Publisher)
+            .HasMaxLength(Book.MaxPublisherLength);
+
+        builder.Property(b => b.PublishedDate)
+            .HasMaxLength(Book.MaxPublishedDateLength);
+
+        builder.Property(b => b.Edition)
+            .HasMaxLength(Book.MaxEditionLength);
+
+        builder.Property(b => b.Isbn)
+            .HasMaxLength(Book.MaxIsbnLength);
+
+        builder.Property(b => b.Description)
+            .HasMaxLength(Book.MaxDescriptionLength);
+
+        builder.Property(b => b.Tags)
+            .HasMaxLength(Book.MaxTagsLength);
+
         builder.HasIndex(b => b.StorageKey)
             .IsUnique();
 
         builder.HasIndex(b => b.LastOpenedAtUtc);
+        builder.HasIndex(b => b.Category);
     }
 }

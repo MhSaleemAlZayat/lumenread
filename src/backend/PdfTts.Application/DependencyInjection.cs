@@ -13,7 +13,9 @@ public static class DependencyInjection
     {
         // Library
         services.AddScoped<IValidator<UploadBookCommand>, UploadBookValidator>();
+        services.AddScoped<IValidator<UpdateBookMetadataCommand>, UpdateBookMetadataValidator>();
         services.AddScoped<UploadBookHandler>();
+        services.AddScoped<UpdateBookMetadataHandler>();
         services.AddScoped<ListBooksHandler>();
         services.AddScoped<GetBookByIdHandler>();
         services.AddScoped<GetBookFileHandler>();

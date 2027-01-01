@@ -5,6 +5,7 @@ using PdfTts.Domain.Common;
 using PdfTts.Domain.Entities;
 using PdfTts.Domain.Enums;
 using PdfTts.Domain.Errors;
+using PdfTts.Domain.ValueObjects;
 
 namespace PdfTts.Api.Endpoints;
 
@@ -16,7 +17,7 @@ public static class LibraryEndpoints
 
         group.MapPost("/", UploadBookAsync)
             .DisableAntiforgery()
-            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(Book.MaxFileSizeBytes + (1024 * 1024)))
+            .WithMetadata(new RequestSizeLimitAttribute(Book.MaxFileSizeBytes + (1024 * 1024)))
             .WithName("UploadBook");
 
         group.MapGet("/", ListBooksAsync)
@@ -24,6 +25,9 @@ public static class LibraryEndpoints
 
         group.MapGet("/{id:guid}", GetBookByIdAsync)
             .WithName("GetBookById");
+
+        group.MapPut("/{id:guid}", UpdateBookMetadataAsync)
+            .WithName("UpdateBookMetadata");
 
         group.MapGet("/{id:guid}/file", GetBookFileAsync)
             .WithName("GetBookFile");
@@ -39,11 +43,33 @@ public static class LibraryEndpoints
         [FromForm] string? title,
         [FromForm] int? pageCount,
         [FromForm] string? language,
+        [FromForm] string? category,
+        [FromForm] string? author,
+        [FromForm] string? publisher,
+        [FromForm] string? publishedDate,
+        [FromForm] string? edition,
+        [FromForm] string? isbn,
+        [FromForm] string? description,
+        [FromForm] string? tags,
         UploadBookHandler handler,
         CancellationToken ct)
     {
-        var detectedLanguage = ParseLanguage(language);
+        if (!TryParseLanguage(language, allowDefaultEn: true, out var detectedLanguage))
+        {
+            return MapErrorToProblem(BookErrors.InvalidLanguage);
+        }
+
         await using var stream = file.OpenReadStream();
+
+        var metadata = new BookMetadata(
+            category,
+            author,
+            publisher,
+            publishedDate,
+            edition,
+            isbn,
+            description,
+            tags);
 
         var command = new UploadBookCommand(
             title,
@@ -51,7 +77,8 @@ public static class LibraryEndpoints
             file.Length,
             pageCount ?? 0,
             detectedLanguage,
-            stream);
+            stream,
+            metadata);
 
         var result = await handler.HandleAsync(command, ct);
         if (result.IsFailure)
@@ -76,6 +103,40 @@ public static class LibraryEndpoints
         CancellationToken ct)
     {
         var result = await handler.HandleAsync(id, ct);
+        return result.IsSuccess
+            ? Results.Ok(result.Value)
+            : MapErrorToProblem(result.Error);
+    }
+
+    private static async Task<IResult> UpdateBookMetadataAsync(
+        Guid id,
+        UpdateBookMetadataRequest request,
+        UpdateBookMetadataHandler handler,
+        CancellationToken ct)
+    {
+        if (!TryParseLanguage(request.Language, allowDefaultEn: false, out var language))
+        {
+            return MapErrorToProblem(BookErrors.InvalidLanguage);
+        }
+
+        var metadata = new BookMetadata(
+            request.Category,
+            request.Author,
+            request.Publisher,
+            request.PublishedDate,
+            request.Edition,
+            request.Isbn,
+            request.Description,
+            request.Tags);
+
+        var command = new UpdateBookMetadataCommand(
+            id,
+            request.Title,
+            language,
+            request.PageCount,
+            metadata);
+
+        var result = await handler.HandleAsync(command, ct);
         return result.IsSuccess
             ? Results.Ok(result.Value)
             : MapErrorToProblem(result.Error);
@@ -110,10 +171,30 @@ public static class LibraryEndpoints
             : MapErrorToProblem(result.Error);
     }
 
-    private static SupportedLanguage ParseLanguage(string? language) =>
-        string.Equals(language?.Trim(), "ar", StringComparison.OrdinalIgnoreCase)
-            ? SupportedLanguage.Ar
-            : SupportedLanguage.En;
+    private static bool TryParseLanguage(string? language, bool allowDefaultEn, out SupportedLanguage parsed)
+    {
+        if (string.IsNullOrWhiteSpace(language))
+        {
+            parsed = SupportedLanguage.En;
+            return allowDefaultEn;
+        }
+
+        var trimmed = language.Trim();
+        if (string.Equals(trimmed, "ar", StringComparison.OrdinalIgnoreCase))
+        {
+            parsed = SupportedLanguage.Ar;
+            return true;
+        }
+
+        if (string.Equals(trimmed, "en", StringComparison.OrdinalIgnoreCase))
+        {
+            parsed = SupportedLanguage.En;
+            return true;
+        }
+
+        parsed = SupportedLanguage.En;
+        return false;
+    }
 
     private static ProblemHttpResult MapErrorToProblem(Error error)
     {
@@ -126,4 +207,17 @@ public static class LibraryEndpoints
             detail: error.Message,
             statusCode: statusCode);
     }
+
+    private sealed record UpdateBookMetadataRequest(
+        string Title,
+        string Language,
+        int PageCount,
+        string? Category = null,
+        string? Author = null,
+        string? Publisher = null,
+        string? PublishedDate = null,
+        string? Edition = null,
+        string? Isbn = null,
+        string? Description = null,
+        string? Tags = null);
 }
