@@ -68,6 +68,12 @@ public static class DependencyInjection
             var dataDir = configuration[$"{KokoroOptions.SectionName}:DataDir"];
             options.DataDir = ResolvePathOrFallbackToAncestor(
                 string.IsNullOrWhiteSpace(dataDir) ? options.DataDir : dataDir);
+
+            var numThreadsRaw = configuration[$"{KokoroOptions.SectionName}:NumThreads"];
+            if (int.TryParse(numThreadsRaw, out var configuredThreads) && configuredThreads > 0)
+            {
+                options.NumThreads = configuredThreads;
+            }
         });
 
         services.AddScoped<IBookRepository, BookRepository>();

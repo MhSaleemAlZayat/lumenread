@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using PdfTts.Application.Abstractions.Tts;
@@ -15,7 +16,9 @@ public sealed class KokoroOptions
     public string VoicesPath { get; set; } = Path.Combine("models", "kokoro", "voices.bin");
     public string TokensPath { get; set; } = Path.Combine("models", "kokoro", "tokens.txt");
     public string DataDir { get; set; } = Path.Combine("models", "kokoro", "espeak-ng-data");
-    public int NumThreads { get; set; } = Math.Max(1, Environment.ProcessorCount / 2);
+    // Empirically tuned: on 8-logical-core (4-physical-core) CPUs, 2 threads avoids hyperthread
+    // contention and ONNX arena memory spikes while outperforming 4 and 6 threads on long sentences.
+    public int NumThreads { get; set; } = Math.Clamp(Environment.ProcessorCount / 4, 2, 4);
 }
 
 public sealed class KokoroTtsEngine : ITtsEngine, IDisposable
@@ -34,6 +37,7 @@ public sealed class KokoroTtsEngine : ITtsEngine, IDisposable
     private readonly ILogger<KokoroTtsEngine> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly OfflineTts? _tts;
+    private readonly int _numThreads;
     private readonly Dictionary<string, int> _speakerMap = new(StringComparer.OrdinalIgnoreCase);
     private readonly IReadOnlyList<VoiceInfo> _voices = [];
 
@@ -41,6 +45,7 @@ public sealed class KokoroTtsEngine : ITtsEngine, IDisposable
     {
         _logger = logger;
         var cfg = options.Value;
+        _numThreads = Math.Max(1, cfg.NumThreads);
 
         if (!HasRequiredFiles(cfg))
         {
@@ -57,7 +62,7 @@ public sealed class KokoroTtsEngine : ITtsEngine, IDisposable
             ttsConfig.Model.Kokoro.Voices = cfg.VoicesPath;
             ttsConfig.Model.Kokoro.Tokens = cfg.TokensPath;
             ttsConfig.Model.Kokoro.DataDir = cfg.DataDir;
-            ttsConfig.Model.NumThreads = Math.Max(1, cfg.NumThreads);
+            ttsConfig.Model.NumThreads = _numThreads;
             ttsConfig.Model.Provider = "cpu";
 
             _tts = new OfflineTts(ttsConfig);
@@ -75,9 +80,10 @@ public sealed class KokoroTtsEngine : ITtsEngine, IDisposable
 
             _voices = activeVoices;
             _logger.LogInformation(
-                "Kokoro TTS initialized with {VoiceCount} voice(s) (model speakers: {NumSpeakers})",
+                "Kokoro TTS initialized with {VoiceCount} voice(s) (model speakers: {NumSpeakers}, threads: {NumThreads})",
                 _voices.Count,
-                numSpeakers);
+                numSpeakers,
+                _numThreads);
         }
         catch (Exception ex)
         {
@@ -105,19 +111,61 @@ public sealed class KokoroTtsEngine : ITtsEngine, IDisposable
             return Result.Failure<SynthesizedAudio>(TtsErrors.VoiceNotFound);
         }
 
+        var gateSw = Stopwatch.StartNew();
         await _gate.WaitAsync(ct);
+        gateSw.Stop();
+        var gateWaitMs = gateSw.Elapsed.TotalMilliseconds;
+
+        var genSw = Stopwatch.StartNew();
         try
         {
             ct.ThrowIfCancellationRequested();
 
+            // Use GenerateWithCallback so cancelling ct stops native generation between chunks
+            // instead of holding _gate for the entire aborted sentence. Pass CancellationToken.None
+            // to Task.Run so _gate is never released while native SherpaOnnx code is still running.
+            OfflineTtsCallback callback = (_, _) => ct.IsCancellationRequested ? 0 : 1;
             var audio = await Task.Run(
-                () => _tts.Generate(request.Text, (float)request.Speed.Value, speakerId),
-                ct);
+                () =>
+                {
+                    var generated = _tts.GenerateWithCallback(
+                        request.Text,
+                        (float)request.Speed.Value,
+                        speakerId,
+                        callback);
+                    GC.KeepAlive(callback);
+                    return generated;
+                },
+                CancellationToken.None);
+
+            genSw.Stop();
+            var generateMs = genSw.Elapsed.TotalMilliseconds;
+
+            if (ct.IsCancellationRequested)
+            {
+                _logger.LogDebug(
+                    "Kokoro synthesis cancelled for {VoiceId} ({TextLength} chars, gateWait={GateWaitMs:0.0}ms, generate={GenerateMs:0.0}ms)",
+                    request.VoiceId.Value,
+                    request.Text.Length,
+                    gateWaitMs,
+                    generateMs);
+                ct.ThrowIfCancellationRequested();
+            }
 
             if (audio is null || audio.NumSamples <= 0)
             {
                 return Result.Failure<SynthesizedAudio>(TtsErrors.SynthesisFailed);
             }
+
+            var audioSec = audio.SampleRate > 0 ? (double)audio.NumSamples / audio.SampleRate : 0.0;
+            _logger.LogInformation(
+                "Kokoro synthesized {TextLength} chars for {VoiceId} (gateWait={GateWaitMs:0.0}ms, generate={GenerateMs:0.0}ms, audio={AudioSec:0.2}s, threads={NumThreads})",
+                request.Text.Length,
+                request.VoiceId.Value,
+                gateWaitMs,
+                generateMs,
+                audioSec,
+                _numThreads);
 
             var wavBytes = WavEncoder.FromFloat32Mono(audio.Samples, audio.SampleRate);
             return Result.Success(new SynthesizedAudio(wavBytes, "audio/wav", audio.SampleRate));
