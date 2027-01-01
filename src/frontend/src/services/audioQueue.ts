@@ -50,6 +50,7 @@ export class AudioQueueController {
   private readonly pendingPromises = new Map<string, Promise<BufferedEntry | null>>();
   private activeAudio: HTMLAudioElement | null = null;
   private playGeneration = 0;
+  private prefetchGeneration = 0;
 
   private readonly callbacks: AudioQueueCallbacks;
   private readonly synthesize: SynthesizeFn;
@@ -182,6 +183,8 @@ export class AudioQueueController {
     const wasPlaying = this.isPlaying;
     const idx = this.currentIndex;
 
+    this.playGeneration++;
+    this.stopCurrentAudioElement();
     this.clearPrefetchAndAbort();
     if (wasPlaying && idx >= 0 && voiceId) {
       void this.playFromIndex(idx);
@@ -200,10 +203,10 @@ export class AudioQueueController {
       this.activeAudio.playbackRate = Math.max(0.5, Math.min(2.5, clamped / baseSpeed));
     }
 
-    // Re-prefetch upcoming sentences at the new speed for clean prosody
+    // Re-prefetch upcoming sentences sequentially at the new speed for clean prosody
     this.clearUpcomingBufferOnly();
     if (this.isPlaying && this.currentIndex >= 0) {
-      this.prefetchLookahead(this.currentIndex);
+      void this.prefetchLookaheadSequentially(this.currentIndex, this.playGeneration);
     }
   }
 
@@ -228,6 +231,7 @@ export class AudioQueueController {
     this.abortNonRelevantRequests(index);
 
     const generation = ++this.playGeneration;
+    this.prefetchGeneration++;
     this.currentIndex = index;
     this.pendingRestoredId = null;
     this.isPlaying = true;
@@ -238,11 +242,9 @@ export class AudioQueueController {
     this.callbacks.onActiveSentenceChange(sentence);
     this.callbacks.onPlaybackStateChange(true, !this.buffer.has(sentence.id));
 
-    // Request current sentence first so it has priority, then immediately prefetch N+1 and N+2
-    const entryPromise = this.ensureBuffered(sentence);
-    this.prefetchLookahead(index);
-
-    const entry = await entryPromise;
+    // Priority-first: buffer the active sentence alone before starting any speculative lookahead
+    // so N+1 / N+2 never race ahead of N for single-slot engines (Kokoro) or CPU cores (Piper).
+    const entry = await this.ensureBuffered(sentence);
     if (generation !== this.playGeneration || !this.isPlaying) {
       return;
     }
@@ -257,6 +259,9 @@ export class AudioQueueController {
     const audio = new Audio(entry.url);
     audio.playbackRate = Math.max(0.5, Math.min(2.5, this.speed / entry.synthesizedSpeed));
     this.activeAudio = audio;
+
+    // Now that the active sentence is ready, prefetch N+1 then N+2 sequentially in the background
+    void this.prefetchLookaheadSequentially(index, generation);
 
     audio.onended = () => {
       if (generation !== this.playGeneration) return;
@@ -375,12 +380,19 @@ export class AudioQueueController {
     this.stop();
   }
 
-  private prefetchLookahead(fromIndex: number): void {
+  private async prefetchLookaheadSequentially(fromIndex: number, playGen: number): Promise<void> {
+    const prefetchGen = ++this.prefetchGeneration;
     for (let offset = 1; offset <= LOOKAHEAD_COUNT; offset++) {
-      const next = this.sentences[fromIndex + offset];
-      if (next) {
-        void this.ensureBuffered(next);
+      if (
+        prefetchGen !== this.prefetchGeneration ||
+        playGen !== this.playGeneration ||
+        !this.isPlaying
+      ) {
+        return;
       }
+      const next = this.sentences[fromIndex + offset];
+      if (!next) return;
+      await this.ensureBuffered(next);
     }
   }
 
@@ -406,11 +418,13 @@ export class AudioQueueController {
 
     const promise = this.synthesize(sentence.text, voiceId, speedAtRequest, controller.signal)
       .then((blob) => {
-        if (controller.signal.aborted) {
+        if (controller.signal.aborted || this.voiceId !== voiceId) {
           return null;
         }
-        const url = URL.createObjectURL(blob);
-        const entry: BufferedEntry = { url, synthesizedSpeed: speedAtRequest };
+        const entry: BufferedEntry = {
+          url: URL.createObjectURL(blob),
+          synthesizedSpeed: speedAtRequest,
+        };
         this.buffer.set(sentence.id, entry);
         return entry;
       })
@@ -461,6 +475,7 @@ export class AudioQueueController {
   }
 
   private clearUpcomingBufferOnly(): void {
+    this.prefetchGeneration++;
     const activeId = this.currentIndex >= 0 ? this.sentences[this.currentIndex]?.id : null;
 
     for (const [id, controller] of this.pendingControllers) {
@@ -479,6 +494,7 @@ export class AudioQueueController {
   }
 
   private clearPrefetchAndAbort(): void {
+    this.prefetchGeneration++;
     for (const controller of this.pendingControllers.values()) {
       controller.abort();
     }

@@ -53,7 +53,7 @@ describe('AudioQueueController', () => {
     vi.unstubAllGlobals();
   });
 
-  it('prefetches the next 2 sentences while playing the current sentence', async () => {
+  it('buffers the active sentence first, then sequentially prefetches the next 2 sentences', async () => {
     const requested: string[] = [];
     const synthesize = vi.fn(async (text: string) => {
       requested.push(text);
@@ -79,9 +79,10 @@ describe('AudioQueueController', () => {
     queue.setVoice('kokoro_af_heart');
 
     await queue.playFromIndex(0);
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(activeIds).toEqual(['p1-s0']);
-    // Current (0) + lookahead 2 (1, 2) requested; sentence 3 not yet requested
+    // Active (0) synthesized first, then sequential lookahead (1, 2); sentence 3 not yet requested
     expect(requested).toEqual(['Sentence zero.', 'Sentence one.', 'Sentence two.']);
 
     queue.dispose();
@@ -302,6 +303,124 @@ describe('AudioQueueController', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(activeIds).toEqual(['p26-s0', 'p26-s1']);
+
+    queue.dispose();
+  });
+
+  it('requests active sentence before lookahead and does not block playback on slow lookahead', async () => {
+    const resolvers = new Map<string, (blob: Blob) => void>();
+    const requestedOrder: string[] = [];
+    const playbackStates: Array<{ playing: boolean; buffering: boolean }> = [];
+
+    const synthesize = vi.fn((text: string) => {
+      requestedOrder.push(text);
+      return new Promise<Blob>((resolve) => {
+        resolvers.set(text, resolve);
+      });
+    });
+
+    const queue = new AudioQueueController(
+      {
+        onActiveSentenceChange: () => {},
+        onPlaybackStateChange: (playing, buffering) => playbackStates.push({ playing, buffering }),
+        onError: () => {},
+      },
+      synthesize,
+    );
+
+    queue.setSentences([
+      makeSentence(0, 'Active zero.'),
+      makeSentence(1, 'Lookahead one.'),
+      makeSentence(2, 'Lookahead two.'),
+    ]);
+    queue.setVoice('kokoro_af_bella');
+
+    const playPromise = queue.playFromIndex(0);
+    // While active sentence is pending, NO lookahead request may start yet
+    expect(requestedOrder).toEqual(['Active zero.']);
+    expect(playbackStates[playbackStates.length - 1]).toEqual({ playing: true, buffering: true });
+
+    // Resolve active sentence -> playback starts immediately, and ONLY N+1 lookahead starts next
+    resolvers.get('Active zero.')!(new Blob(['wav0'], { type: 'audio/wav' }));
+    await playPromise;
+
+    expect(playbackStates[playbackStates.length - 1]).toEqual({ playing: true, buffering: false });
+    expect(requestedOrder).toEqual(['Active zero.', 'Lookahead one.']);
+    // Lookahead two must wait until Lookahead one finishes (sequential prefetch)
+    expect(requestedOrder).not.toContain('Lookahead two.');
+
+    // Finish Lookahead one -> now Lookahead two starts
+    resolvers.get('Lookahead one.')!(new Blob(['wav1'], { type: 'audio/wav' }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(requestedOrder).toEqual(['Active zero.', 'Lookahead one.', 'Lookahead two.']);
+
+    // Advancing to buffered Lookahead one reports buffering=false immediately
+    playbackStates.length = 0;
+    FakeAudio.latest?.onended?.();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(playbackStates[0]).toEqual({ playing: true, buffering: false });
+
+    // Advancing to unbuffered Lookahead two reports buffering=true until resolved
+    playbackStates.length = 0;
+    FakeAudio.latest?.onended?.();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(playbackStates[0]).toEqual({ playing: true, buffering: true });
+
+    resolvers.get('Lookahead two.')!(new Blob(['wav2'], { type: 'audio/wav' }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(playbackStates[playbackStates.length - 1]).toEqual({ playing: true, buffering: false });
+
+    queue.dispose();
+  });
+
+  it('aborts stale voice requests on voice switch and discards late old-voice responses', async () => {
+    const calls: Array<{
+      text: string;
+      voiceId: string;
+      signal: AbortSignal;
+      resolve: (blob: Blob) => void;
+    }> = [];
+
+    const synthesize = vi.fn(
+      (text: string, voiceId: string, _speed: number, signal: AbortSignal) =>
+        new Promise<Blob>((resolve) => {
+          calls.push({ text, voiceId, signal, resolve });
+        }),
+    );
+
+    const queue = new AudioQueueController(
+      {
+        onActiveSentenceChange: () => {},
+        onPlaybackStateChange: () => {},
+        onError: () => {},
+      },
+      synthesize,
+    );
+
+    queue.setSentences([makeSentence(0, 'Sentence zero.'), makeSentence(1, 'Sentence one.')]);
+    queue.setVoice('en_US-amy-medium');
+
+    void queue.playFromIndex(0);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].voiceId).toBe('en_US-amy-medium');
+
+    // Switch from Piper to Kokoro while Piper request is still in-flight
+    queue.setVoice('kokoro_af_bella');
+    expect(calls[0].signal.aborted).toBe(true);
+    expect(calls).toHaveLength(2);
+    expect(calls[1].voiceId).toBe('kokoro_af_bella');
+    expect(calls[1].text).toBe('Sentence zero.');
+
+    // Even if the stale Piper promise resolves anyway, it must NOT start playback or enter buffer
+    FakeAudio.latest = null;
+    calls[0].resolve(new Blob(['stale-piper'], { type: 'audio/wav' }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(FakeAudio.latest).toBeNull();
+
+    // Resolving the Kokoro request starts playback cleanly
+    calls[1].resolve(new Blob(['fresh-kokoro'], { type: 'audio/wav' }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(FakeAudio.latest).not.toBeNull();
 
     queue.dispose();
   });

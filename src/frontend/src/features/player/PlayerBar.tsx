@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Clock, Loader2, Pause, Play, SkipBack, SkipForward, Volume2 } from 'lucide-react';
+import { Clock, Download, Loader2, Pause, Play, SkipBack, SkipForward, Volume2 } from 'lucide-react';
 import { formatEtaDuration, type ReadingEta } from '../../services/etaCalculator';
 import { previewVoice } from '../../services/ttsApi';
 import type { PageSentence } from '../../types/reader';
@@ -20,6 +20,8 @@ interface PlayerBarProps {
   onStep: (delta: number) => void;
   onSpeedChange: (speed: number) => void;
   onVoiceChange: (voiceId: string) => void;
+  onPrepareKokoroAudio: () => void;
+  preparation: { isPreparing: boolean; completed: number; total: number } | null;
 }
 
 export function PlayerBar({
@@ -36,6 +38,8 @@ export function PlayerBar({
   onStep,
   onSpeedChange,
   onVoiceChange,
+  onPrepareKokoroAudio,
+  preparation,
 }: PlayerBarProps) {
   const { t, i18n } = useTranslation();
   const uiLocale: 'en' | 'ar' = i18n.language === 'ar' ? 'ar' : 'en';
@@ -90,7 +94,7 @@ export function PlayerBar({
             <button
               type="button"
               onClick={() => onStep(-1)}
-              disabled={!hasSentences}
+              disabled={!hasSentences || preparation?.isPreparing}
               aria-label={t('reader.prevSentence')}
               className="rounded-lg border border-slate-700 p-2 text-slate-300 transition hover:border-indigo-500 disabled:opacity-40"
             >
@@ -100,7 +104,7 @@ export function PlayerBar({
             <button
               type="button"
               onClick={onTogglePlay}
-              disabled={!hasSentences || !selectedVoiceId}
+              disabled={!hasSentences || !selectedVoiceId || preparation?.isPreparing}
               aria-label={isPlaying ? t('player.pause') : t('player.play')}
               className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-600 text-white shadow transition hover:bg-indigo-500 disabled:opacity-40"
             >
@@ -116,7 +120,7 @@ export function PlayerBar({
             <button
               type="button"
               onClick={() => onStep(1)}
-              disabled={!hasSentences}
+              disabled={!hasSentences || preparation?.isPreparing}
               aria-label={t('reader.nextSentence')}
               className="rounded-lg border border-slate-700 p-2 text-slate-300 transition hover:border-indigo-500 disabled:opacity-40"
             >
@@ -174,7 +178,7 @@ export function PlayerBar({
                 <button
                   type="button"
                   onClick={() => void handlePreview()}
-                  disabled={!selectedVoiceId || previewing}
+                  disabled={!selectedVoiceId || previewing || preparation?.isPreparing}
                   title={t('player.previewVoice')}
                   aria-label={t('player.previewVoice')}
                   className="rounded-lg border border-slate-700 p-1.5 text-slate-300 transition hover:border-indigo-500 hover:text-indigo-300 disabled:opacity-40"
@@ -185,6 +189,33 @@ export function PlayerBar({
                     <Volume2 className="h-4 w-4" />
                   )}
                 </button>
+                {selectedVoiceId?.startsWith('kokoro_') && (
+                  <button
+                    type="button"
+                    onClick={onPrepareKokoroAudio}
+                    disabled={!activeSentence || isPlaying || preparation?.isPreparing}
+                    title={isPlaying ? t('player.pauseBeforeKokoroPrep') : t('player.prepareKokoro')}
+                    aria-label={
+                      preparation?.isPreparing
+                        ? t('player.preparingKokoro', preparation)
+                        : t('player.prepareKokoro')
+                    }
+                    className="flex items-center gap-1.5 rounded-lg border border-slate-700 px-2 py-1.5 text-xs text-slate-300 transition hover:border-indigo-500 hover:text-indigo-300 disabled:opacity-40"
+                  >
+                    {preparation?.isPreparing ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Download className="h-3.5 w-3.5" />
+                    )}
+                    <span className="hidden sm:inline">
+                      {preparation?.isPreparing
+                        ? t('player.preparingKokoro', preparation)
+                        : preparation && preparation.completed === preparation.total && preparation.total > 0
+                          ? t('player.kokoroPrepared', { count: preparation.total })
+                          : t('player.prepareKokoro')}
+                    </span>
+                  </button>
+                )}
               </>
             ) : (
               <span className="text-xs text-amber-300/90">{t('player.noVoices')}</span>

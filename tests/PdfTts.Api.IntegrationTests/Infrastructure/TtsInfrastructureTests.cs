@@ -1,9 +1,12 @@
 using System.Buffers.Binary;
 using System.Text;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using PdfTts.Application.Abstractions.Tts;
 using PdfTts.Domain.Enums;
+using PdfTts.Infrastructure;
 using PdfTts.Infrastructure.Language;
 using PdfTts.Infrastructure.Tts;
 
@@ -95,6 +98,18 @@ public sealed class TtsInfrastructureTests : IDisposable
         Assert.Equal(short.MaxValue, BinaryPrimitives.ReadInt16LittleEndian(wav.AsSpan(48, 2)));
     }
 
+    [Theory]
+    [InlineData(12500, 25000, 0.5)]
+    [InlineData(0, 24000, 0.0)]
+    [InlineData(100, 0, 0.0)]
+    public void WavEncoder_GetDurationSeconds_ShouldUseActualSampleCount(
+        int sampleCount,
+        int sampleRate,
+        double expectedSeconds)
+    {
+        Assert.Equal(expectedSeconds, WavEncoder.GetDurationSeconds(sampleCount, sampleRate));
+    }
+
     [Fact]
     public void KokoroTtsEngine_WhenModelFilesMissing_ShouldDegradeGracefully()
     {
@@ -111,6 +126,24 @@ public sealed class TtsInfrastructureTests : IDisposable
         Assert.Equal(TtsEngineType.Kokoro, engine.EngineType);
         Assert.False(engine.IsAvailable);
         Assert.Empty(engine.GetVoices());
+    }
+
+    [Fact]
+    public void AddInfrastructure_ShouldBindKokoroNumThreadsFromConfiguration()
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Tts:Kokoro:NumThreads"] = "6"
+            })
+            .Build();
+
+        var services = new ServiceCollection();
+        services.AddInfrastructure(config);
+        using var provider = services.BuildServiceProvider();
+
+        var options = provider.GetRequiredService<IOptions<KokoroOptions>>().Value;
+        Assert.Equal(6, options.NumThreads);
     }
 
     public void Dispose()

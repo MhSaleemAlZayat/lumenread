@@ -136,6 +136,11 @@
     "arabicVoices": "Arabic Voices",
     "noVoices": "No local voices found — place Kokoro/Piper ONNX models in models/.",
     "buffering": "Synthesizing...",
+    "prepareKokoro": "Prepare next 10",
+    "preparingKokoro": "Preparing {{completed}}/{{total}}",
+    "kokoroPrepared": "Prepared {{count}} sentences",
+    "pauseBeforeKokoroPrep": "Pause playback before preparing Kokoro audio",
+    "prepareKokoroFailed": "Could not prepare Kokoro audio. Please try again.",
     "eta": "{{page}} left on page • {{book}} left in book"
   },
   "sprint": {

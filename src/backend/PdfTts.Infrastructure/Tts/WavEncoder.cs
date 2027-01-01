@@ -4,6 +4,9 @@ namespace PdfTts.Infrastructure.Tts;
 
 public static class WavEncoder
 {
+    public static double GetDurationSeconds(int sampleCount, int sampleRate) =>
+        sampleCount > 0 && sampleRate > 0 ? (double)sampleCount / sampleRate : 0.0;
+
     public static byte[] FromPcm16Mono(byte[] pcmData, int sampleRate)
     {
         const short channels = 1;
