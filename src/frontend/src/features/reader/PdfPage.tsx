@@ -149,7 +149,9 @@ export function PdfPage({
 
       if (!cancelled && !extractedRef.current) {
         const unscaledViewport = page.getViewport({ scale: 1 });
-        const textContent = await page.getTextContent();
+        // Disable pdf.js worker pre-BiDi normalization so Arabic Presentation-Form-A ligatures
+        // (e.g. ﰲ، ﳌ، ﱪ، ﱰ) stay atomic during BiDi reversal and are NFKC-expanded afterward.
+        const textContent = await page.getTextContent({ disableNormalization: true });
         if (cancelled) return;
 
         const rawItems: RawPdfTextItem[] = [];

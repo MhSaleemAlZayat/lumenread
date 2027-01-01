@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  AlertTriangle,
   ArrowLeft,
   Bookmark,
   ChevronLeft,
@@ -16,6 +17,7 @@ import {
 import * as pdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { useMediaSession } from '../../hooks/useMediaSession';
+import { assessExtractedTextQuality } from '../../services/arabicTextNormalizer';
 import { AudioQueueController } from '../../services/audioQueue';
 import {
   createBookmark,
@@ -81,6 +83,7 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
   const [bookmarks, setBookmarks] = useState<BookmarkDto[]>([]);
   const [showBookmarks, setShowBookmarks] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [textQualityWarningDismissed, setTextQualityWarningDismissed] = useState(false);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const queueRef = useRef<AudioQueueController | null>(null);
@@ -234,6 +237,7 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
     setErrorKey(null);
     setSentencesByPage({});
     setActiveSentence(null);
+    setTextQualityWarningDismissed(false);
     queueRef.current?.stop();
 
     const loadingTask = pdfjsLib.getDocument({
@@ -282,6 +286,15 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
     const all = pages.flatMap((p) => sentencesByPage[p] ?? []);
     return skipHeaders ? all.filter((s) => !skippedSentenceIds.has(s.id)) : all;
   }, [sentencesByPage, skipHeaders, skippedSentenceIds]);
+
+  const textQuality = useMemo(
+    () =>
+      assessExtractedTextQuality(
+        orderedSentences.slice(0, 80).map((s) => s.text),
+        bookLanguage,
+      ),
+    [orderedSentences, bookLanguage],
+  );
 
   useEffect(() => {
     queueRef.current?.setSentences(orderedSentences);
@@ -891,6 +904,24 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
           </button>
         </div>
       </div>
+
+      {textQuality.isLikelyCorrupted && !textQualityWarningDismissed && (
+        <div className="border-b border-amber-700/60 bg-amber-950/70 px-4 py-2 text-xs text-amber-100">
+          <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-start">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+              <span>{t('reader.corruptedTextWarning')}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTextQualityWarningDismissed(true)}
+              className="shrink-0 rounded-md border border-amber-700/70 px-2.5 py-1 text-xs font-medium text-amber-200 transition hover:bg-amber-900/60"
+            >
+              {t('sprint.dismiss')}
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="relative flex flex-1 overflow-hidden">
         {toastMessage && (

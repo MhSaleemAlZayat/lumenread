@@ -1,5 +1,7 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import type { BookCategoryPreset, BookLanguageCode } from '../types/library';
+import type { RawPdfTextItem } from '../types/reader';
+import { extractPlainPageText } from './pdfTextMapper';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/build/pdf.worker.min.mjs',
@@ -32,8 +34,15 @@ export interface PdfInfoDictionary {
   ModDate?: unknown;
 }
 
-interface TextItemLike {
-  str?: string;
+function isRawTextItem(item: unknown): item is RawPdfTextItem {
+  if (typeof item !== 'object' || item === null) return false;
+  const candidate = item as Record<string, unknown>;
+  return (
+    typeof candidate.str === 'string' &&
+    Array.isArray(candidate.transform) &&
+    typeof candidate.width === 'number' &&
+    typeof candidate.height === 'number'
+  );
 }
 
 const MAX_FRONT_MATTER_PAGES = 5;
@@ -643,8 +652,18 @@ export async function extractBookMetadataFromSource(
 ): Promise<ExtractedBookMetadata> {
   const loadingTask =
     typeof source === 'string'
-      ? pdfjsLib.getDocument({ url: source })
-      : pdfjsLib.getDocument({ data: new Uint8Array(await source.arrayBuffer()) });
+      ? pdfjsLib.getDocument({
+          url: source,
+          cMapUrl: '/pdfjs/cmaps/',
+          cMapPacked: true,
+          standardFontDataUrl: '/pdfjs/standard_fonts/',
+        })
+      : pdfjsLib.getDocument({
+          data: new Uint8Array(await source.arrayBuffer()),
+          cMapUrl: '/pdfjs/cmaps/',
+          cMapPacked: true,
+          standardFontDataUrl: '/pdfjs/standard_fonts/',
+        });
 
   const pdf = await loadingTask.promise;
   try {
@@ -678,11 +697,21 @@ export async function extractBookMetadataFromSource(
     for (let pageNum = 1; pageNum <= pagesToScan; pageNum += 1) {
       try {
         const page = await pdf.getPage(pageNum);
-        const content = await page.getTextContent();
-        const text = content.items
-          .map((item) => ((item as TextItemLike).str ?? '').trim())
-          .filter(Boolean)
-          .join(' ');
+        const viewport = page.getViewport({ scale: 1 });
+        const content = await page.getTextContent({ disableNormalization: true });
+        const rawItems: RawPdfTextItem[] = [];
+        for (const item of content.items) {
+          if (isRawTextItem(item)) {
+            rawItems.push(item);
+          }
+        }
+        const text = extractPlainPageText(
+          rawItems,
+          viewport.width,
+          viewport.height,
+          'en',
+          viewport.transform,
+        );
         if (text) {
           pageTexts.push(text);
         }
