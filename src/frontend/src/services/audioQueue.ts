@@ -32,6 +32,8 @@ export interface AudioQueueOptions {
 export class AudioQueueController {
   private sentences: PageSentence[] = [];
   private currentIndex = -1;
+  private activeSentenceId: string | null = null;
+  private pendingRestoredId: string | null = null;
   private voiceId: string | null = null;
   private speed = 1.0;
   private isPlaying = false;
@@ -72,13 +74,31 @@ export class AudioQueueController {
 
   /**
    * Marks the restored sentence position as paused long enough to trigger context rewind
-   * when the user first presses Play after reopening a book.
+   * when the user first presses Play after reopening a book. If the sentence hasn't arrived
+   * via setSentences() yet, remembers its ID and applies it as soon as it appears.
    */
   setRestoredPosition(sentenceId: string): void {
     const idx = this.sentences.findIndex((s) => s.id === sentenceId);
     if (idx >= 0) {
       this.currentIndex = idx;
+      this.activeSentenceId = sentenceId;
+      this.pendingRestoredId = null;
       this.lastPausedAtMs = this.now() - this.rewindThresholdMs - 1;
+    } else {
+      this.pendingRestoredId = sentenceId;
+    }
+  }
+
+  /**
+   * Keeps idle queue cursor aligned with the visually highlighted sentence so pressing Play
+   * starts from the visible sentence instead of falling back to index 0 (Page 1).
+   */
+  syncIdlePosition(sentenceId: string): void {
+    if (this.isPlaying || this.currentIndex >= 0) return;
+    const idx = this.sentences.findIndex((s) => s.id === sentenceId);
+    if (idx >= 0) {
+      this.currentIndex = idx;
+      this.activeSentenceId = sentenceId;
     }
   }
 
@@ -100,11 +120,59 @@ export class AudioQueueController {
   }
 
   setSentences(sentences: PageSentence[]): void {
-    const currentId = this.currentIndex >= 0 ? this.sentences[this.currentIndex]?.id : null;
+    const currentSentence =
+      this.currentIndex >= 0 ? this.sentences[this.currentIndex] ?? null : null;
+    const currentId = currentSentence?.id ?? this.activeSentenceId;
     this.sentences = sentences;
+
+    if (this.pendingRestoredId) {
+      const restoredIdx = sentences.findIndex((s) => s.id === this.pendingRestoredId);
+      if (restoredIdx >= 0) {
+        this.currentIndex = restoredIdx;
+        this.activeSentenceId = this.pendingRestoredId;
+        this.pendingRestoredId = null;
+        this.lastPausedAtMs = this.now() - this.rewindThresholdMs - 1;
+        return;
+      }
+    }
+
     if (currentId) {
       const updatedIndex = sentences.findIndex((s) => s.id === currentId);
-      this.currentIndex = updatedIndex;
+      if (updatedIndex >= 0) {
+        this.currentIndex = updatedIndex;
+        return;
+      }
+
+      // Preserve the active sentence if it was filtered out (e.g. skipHeaders) mid-playback
+      // so audio.onended advances to the next sentence on that page instead of jumping to index 0.
+      if (currentSentence && this.isPlaying) {
+        const insertAt = sentences.findIndex(
+          (s) =>
+            s.pageNumber > currentSentence.pageNumber ||
+            (s.pageNumber === currentSentence.pageNumber &&
+              s.sentenceIndex > currentSentence.sentenceIndex),
+        );
+        const withActive = [...sentences];
+        const idx = insertAt === -1 ? withActive.length : insertAt;
+        withActive.splice(idx, 0, currentSentence);
+        this.sentences = withActive;
+        this.currentIndex = idx;
+        return;
+      }
+
+      if (currentSentence) {
+        const nextIdx = sentences.findIndex(
+          (s) =>
+            s.pageNumber > currentSentence.pageNumber ||
+            (s.pageNumber === currentSentence.pageNumber &&
+              s.sentenceIndex >= currentSentence.sentenceIndex),
+        );
+        this.currentIndex = nextIdx;
+        this.activeSentenceId = nextIdx >= 0 ? sentences[nextIdx].id : null;
+        return;
+      }
+
+      this.currentIndex = -1;
     }
   }
 
@@ -161,10 +229,12 @@ export class AudioQueueController {
 
     const generation = ++this.playGeneration;
     this.currentIndex = index;
+    this.pendingRestoredId = null;
     this.isPlaying = true;
     this.callbacks.onError(null);
 
     const sentence = this.sentences[index];
+    this.activeSentenceId = sentence.id;
     this.callbacks.onActiveSentenceChange(sentence);
     this.callbacks.onPlaybackStateChange(true, !this.buffer.has(sentence.id));
 
@@ -201,6 +271,7 @@ export class AudioQueueController {
         this.lastPausedAtMs = this.now();
         if (this.currentIndex + 1 < this.sentences.length) {
           this.currentIndex += 1;
+          this.activeSentenceId = this.sentences[this.currentIndex].id;
           this.callbacks.onActiveSentenceChange(this.sentences[this.currentIndex]);
         }
         this.callbacks.onPlaybackStateChange(false, false);
@@ -251,7 +322,15 @@ export class AudioQueueController {
     this.lastPausedAtMs = null;
 
     if (shouldRewind) {
-      const targetIndex = Math.max(0, this.currentIndex - this.rewindSentences);
+      const current = this.sentences[this.currentIndex];
+      const candidateIndex = Math.max(0, this.currentIndex - this.rewindSentences);
+      const candidate = this.sentences[candidateIndex];
+      // Only rewind within the same or immediately preceding page; never jump backward
+      // across unextracted page gaps (e.g. from Page 26 sentence 0 back to Page 2).
+      const targetIndex =
+        current && candidate && current.pageNumber - candidate.pageNumber <= 1
+          ? candidateIndex
+          : this.currentIndex;
       void this.playFromIndex(targetIndex);
     } else if (this.activeAudio && this.currentIndex >= 0) {
       this.isPlaying = true;
@@ -279,6 +358,7 @@ export class AudioQueueController {
       void this.playFromIndex(next);
     } else {
       this.currentIndex = next;
+      this.activeSentenceId = this.sentences[next].id;
       this.callbacks.onActiveSentenceChange(this.sentences[next]);
     }
   }

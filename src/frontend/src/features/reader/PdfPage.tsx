@@ -65,6 +65,7 @@ export function PdfPage({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const extractedRef = useRef(false);
+  const lastScrolledActiveIdRef = useRef<string | null>(null);
   const [shouldRender, setShouldRender] = useState(pageNumber <= 2);
   const [sentences, setSentences] = useState<PageSentence[]>([]);
   const [hoveredSentenceId, setHoveredSentenceId] = useState<string | null>(null);
@@ -184,12 +185,21 @@ export function PdfPage({
   }, [pdf, pageNumber, scale, shouldRender, defaultLanguage, onSentencesExtracted]);
 
   useEffect(() => {
-    if (!activeSentenceId || !containerRef.current) return;
+    if (!activeSentenceId) {
+      lastScrolledActiveIdRef.current = null;
+      return;
+    }
+    if (!shouldRender || !containerRef.current) return;
+    if (lastScrolledActiveIdRef.current === activeSentenceId) return;
+
     const activeEl = containerRef.current.querySelector<HTMLElement>(
       `[data-sentence-id="${activeSentenceId}"]`,
     );
-    activeEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }, [activeSentenceId]);
+    if (activeEl) {
+      lastScrolledActiveIdRef.current = activeSentenceId;
+      activeEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [activeSentenceId, sentences, shouldRender]);
 
   const activeSentenceOnPage = activeSentenceId
     ? sentences.find((s) => s.id === activeSentenceId) ?? null

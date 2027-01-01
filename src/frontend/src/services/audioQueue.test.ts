@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AudioQueueController } from './audioQueue';
 import type { PageSentence } from '../types/reader';
 
-function makeSentence(index: number, text: string): PageSentence {
+function makeSentence(index: number, text: string, pageNumber = 1): PageSentence {
   return {
-    id: `p1-s${index}`,
-    pageNumber: 1,
+    id: `p${pageNumber}-s${index}`,
+    pageNumber,
     sentenceIndex: index,
     text,
     language: 'en',
@@ -196,6 +196,112 @@ describe('AudioQueueController', () => {
     FakeAudio.latest?.onended?.();
     expect(playing).toBe(false);
     expect(gracefulFired).toBe(true);
+
+    queue.dispose();
+  });
+
+  it('applies setRestoredPosition even when called before setSentences includes the target page', async () => {
+    const synthesize = vi.fn(async () => new Blob(['wav'], { type: 'audio/wav' }));
+    const activeIds: string[] = [];
+
+    const queue = new AudioQueueController(
+      {
+        onActiveSentenceChange: (s) => activeIds.push(s.id),
+        onPlaybackStateChange: () => {},
+        onError: () => {},
+      },
+      synthesize,
+      { contextRewindEnabled: false },
+    );
+
+    // Initially only Page 1 is extracted; restore targets Page 26 sentence 1
+    queue.setSentences([makeSentence(0, 'Page 1 intro.', 1)]);
+    queue.setVoice('ar_JO-clartts-medium');
+    queue.setRestoredPosition('p26-s1');
+
+    // Page 26 arrives afterward via setSentences
+    queue.setSentences([
+      makeSentence(0, 'Page 1 intro.', 1),
+      makeSentence(0, 'Page 26 zero.', 26),
+      makeSentence(1, 'Page 26 one.', 26),
+      makeSentence(2, 'Page 26 two.', 26),
+    ]);
+
+    // Pressing Play must start at p26-s1 (never jump back to p1-s0) and advance to p26-s2
+    queue.togglePlayPause();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(activeIds).toEqual(['p26-s1']);
+
+    FakeAudio.latest?.onended?.();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(activeIds).toEqual(['p26-s1', 'p26-s2']);
+
+    queue.dispose();
+  });
+
+  it('does not rewind across unextracted page gaps on resume', async () => {
+    const synthesize = vi.fn(async () => new Blob(['wav'], { type: 'audio/wav' }));
+    const activeIds: string[] = [];
+
+    const queue = new AudioQueueController(
+      {
+        onActiveSentenceChange: (s) => activeIds.push(s.id),
+        onPlaybackStateChange: () => {},
+        onError: () => {},
+      },
+      synthesize,
+      { contextRewindEnabled: true, rewindSentences: 1, rewindThresholdMs: 300_000 },
+    );
+
+    // Pages 1-2 and Page 26 are extracted, but Page 25 is NOT extracted yet
+    queue.setSentences([
+      makeSentence(0, 'Page 2 tail.', 2),
+      makeSentence(0, 'Page 26 first.', 26),
+      makeSentence(1, 'Page 26 second.', 26),
+    ]);
+    queue.setVoice('ar_JO-clartts-medium');
+    queue.setRestoredPosition('p26-s0');
+
+    // Context rewind must stay on p26-s0 instead of jumping 24 pages back to p2-s0
+    queue.togglePlayPause();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(activeIds).toEqual(['p26-s0']);
+
+    queue.dispose();
+  });
+
+  it('keeps advancing to the next sentence on the same page if setSentences filters out the active sentence mid-playback', async () => {
+    const synthesize = vi.fn(async () => new Blob(['wav'], { type: 'audio/wav' }));
+    const activeIds: string[] = [];
+
+    const queue = new AudioQueueController(
+      {
+        onActiveSentenceChange: (s) => activeIds.push(s.id),
+        onPlaybackStateChange: () => {},
+        onError: () => {},
+      },
+      synthesize,
+    );
+
+    const p1 = makeSentence(0, 'Page 1.', 1);
+    const p26s0 = makeSentence(0, 'Skipped header clicked.', 26);
+    const p26s1 = makeSentence(1, 'Next paragraph.', 26);
+
+    queue.setSentences([p1, p26s0, p26s1]);
+    queue.setVoice('ar_JO-clartts-medium');
+
+    await queue.playFromSentence('p26-s0');
+    expect(activeIds).toEqual(['p26-s0']);
+
+    // Neighboring page finishes extracting and skipHeaders removes p26-s0 from orderedSentences
+    queue.setSentences([p1, p26s1]);
+
+    // Ending p26-s0 must advance to p26-s1, NOT restart at p1-s0
+    FakeAudio.latest?.onended?.();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(activeIds).toEqual(['p26-s0', 'p26-s1']);
 
     queue.dispose();
   });

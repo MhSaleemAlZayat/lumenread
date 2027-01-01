@@ -68,6 +68,7 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
 
   const [sentencesByPage, setSentencesByPage] = useState<Record<number, PageSentence[]>>({});
   const [activeSentence, setActiveSentence] = useState<PageSentence | null>(null);
+  const [pendingResume, setPendingResume] = useState<ReadingProgressDto | null>(null);
 
   const [voices, setVoices] = useState<VoiceDto[]>([]);
   const [selectedVoiceId, setSelectedVoiceId] = useState<string | null>(null);
@@ -87,7 +88,8 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const queueRef = useRef<AudioQueueController | null>(null);
-  const pendingResumeRef = useRef<ReadingProgressDto | null>(null);
+  const scrolledToResumePageRef = useRef<number | null>(null);
+  const pendingRestoredSentenceIdRef = useRef<string | null>(null);
   const progressLoadedRef = useRef(false);
   const isAnchoringRef = useRef(false);
   const anchorUnlockTimerRef = useRef<number | null>(null);
@@ -108,7 +110,11 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
   // Initialize audio queue controller once per reader mount
   useEffect(() => {
     const queue = new AudioQueueController({
-      onActiveSentenceChange: (sentence) => setActiveSentence(sentence),
+      onActiveSentenceChange: (sentence) => {
+        setActiveSentence(sentence);
+        setCurrentPage(sentence.pageNumber);
+        setPageInput(String(sentence.pageNumber));
+      },
       onPlaybackStateChange: (playing, buffering) => {
         setIsPlaying(playing);
         setIsBuffering(buffering);
@@ -126,6 +132,9 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
   useEffect(() => {
     const controller = new AbortController();
     progressLoadedRef.current = false;
+    scrolledToResumePageRef.current = null;
+    pendingRestoredSentenceIdRef.current = null;
+    setPendingResume(null);
 
     void Promise.allSettled([
       listVoices(undefined, controller.signal),
@@ -160,7 +169,7 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
       }
 
       if (saved && (saved.pageNumber > 1 || saved.sentenceIndex > 0)) {
-        pendingResumeRef.current = saved;
+        setPendingResume(saved);
       }
       progressLoadedRef.current = true;
     });
@@ -297,25 +306,46 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
   );
 
   useEffect(() => {
-    queueRef.current?.setSentences(orderedSentences);
+    const queue = queueRef.current;
+    if (!queue) return;
+
+    queue.setSentences(orderedSentences);
+
+    const restoredId = pendingRestoredSentenceIdRef.current;
+    if (restoredId) {
+      if (orderedSentences.some((s) => s.id === restoredId)) {
+        queue.setRestoredPosition(restoredId);
+        pendingRestoredSentenceIdRef.current = null;
+      }
+    } else if (activeSentenceRef.current) {
+      queue.syncIdlePosition(activeSentenceRef.current.id);
+    }
   }, [orderedSentences]);
 
   useEffect(() => {
     queueRef.current?.setContextRewind(contextRewind, 1);
   }, [contextRewind]);
 
+  // Restore saved active sentence deterministically once its page's sentences are extracted,
+  // regardless of whether the PDF or getReadingProgress() resolved first.
+  useEffect(() => {
+    if (!pendingResume) return;
+    const pageSentences = sentencesByPage[pendingResume.pageNumber];
+    if (!pageSentences || pageSentences.length === 0) return;
+
+    const target = pageSentences[pendingResume.sentenceIndex] ?? pageSentences[0] ?? null;
+    if (target) {
+      setActiveSentence(target);
+      setCurrentPage(target.pageNumber);
+      setPageInput(String(target.pageNumber));
+      pendingRestoredSentenceIdRef.current = target.id;
+      queueRef.current?.setRestoredPosition(target.id);
+    }
+    setPendingResume(null);
+  }, [pendingResume, sentencesByPage]);
+
   const handleSentencesExtracted = useCallback((pageNum: number, sentences: PageSentence[]) => {
     setSentencesByPage((prev) => ({ ...prev, [pageNum]: sentences }));
-
-    const pending = pendingResumeRef.current;
-    if (pending && pending.pageNumber === pageNum) {
-      const target = sentences[pending.sentenceIndex] ?? sentences[0] ?? null;
-      if (target) {
-        setActiveSentence(target);
-        window.setTimeout(() => queueRef.current?.setRestoredPosition(target.id), 0);
-      }
-      pendingResumeRef.current = null;
-    }
 
     const pendingJump = pendingBookmarkJumpRef.current;
     if (pendingJump && pendingJump.pageNumber === pageNum) {
@@ -329,21 +359,32 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
 
   const handleSelectSentence = useCallback(
     (sentence: PageSentence) => {
+      setPendingResume(null);
+      pendingRestoredSentenceIdRef.current = null;
       setActiveSentence(sentence);
+      setCurrentPage(sentence.pageNumber);
+      setPageInput(String(sentence.pageNumber));
       if (!selectedVoiceId) return;
-      if (skipHeaders && skippedSentenceIds.has(sentence.id)) {
-        // User explicitly clicked a skipped header/footer: temporarily include it in the queue
+
+      const isSkippedOrMissing =
+        (skipHeaders && skippedSentenceIds.has(sentence.id)) ||
+        !orderedSentences.some((s) => s.id === sentence.id);
+      if (isSkippedOrMissing) {
+        // User explicitly clicked a skipped or freshly-extracted sentence: ensure it is in queue
         const allPages = Object.keys(sentencesByPage)
           .map(Number)
           .sort((a, b) => a - b);
         const withClicked = allPages
           .flatMap((p) => sentencesByPage[p] ?? [])
           .filter((s) => s.id === sentence.id || !skippedSentenceIds.has(s.id));
+        if (!withClicked.some((s) => s.id === sentence.id)) {
+          withClicked.push(sentence);
+        }
         queueRef.current?.setSentences(withClicked);
       }
       void queueRef.current?.playFromSentence(sentence.id);
     },
-    [selectedVoiceId, skipHeaders, skippedSentenceIds, sentencesByPage],
+    [selectedVoiceId, skipHeaders, skippedSentenceIds, sentencesByPage, orderedSentences],
   );
 
   const handleSpeedChange = useCallback((nextSpeed: number) => {
@@ -562,16 +603,35 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
     };
   }, [pdf, loading, anchorToCurrentPosition]);
 
-  // Scroll to saved page once PDF pages are mounted
+  // Scroll to saved page once PDF pages are mounted AND saved progress is known
   useEffect(() => {
-    const pending = pendingResumeRef.current;
-    if (!pdf || loading || !pending || pending.pageNumber <= 1) return;
+    if (!pdf || loading || !pendingResume || pendingResume.pageNumber <= 1) return;
+    if (scrolledToResumePageRef.current === pendingResume.pageNumber) return;
 
+    scrolledToResumePageRef.current = pendingResume.pageNumber;
     const timer = window.setTimeout(() => {
-      jumpToPage(pending.pageNumber);
+      jumpToPage(pendingResume.pageNumber);
     }, 100);
     return () => window.clearTimeout(timer);
-  }, [pdf, loading, jumpToPage]);
+  }, [pdf, loading, pendingResume, jumpToPage]);
+
+  // If playback advances to a sentence whose page is currently off-screen (unrendered),
+  // scroll that page container into view so PdfPage renders and highlights the active sentence.
+  useEffect(() => {
+    if (!activeSentence || !pdf || loading) return;
+    const container = scrollContainerRef.current;
+    if (!container) return;
+
+    const sentenceEl = container.querySelector<HTMLElement>(
+      `[data-sentence-id="${activeSentence.id}"]`,
+    );
+    if (!sentenceEl) {
+      const pageEl = container.querySelector<HTMLElement>(
+        `[data-page-number="${activeSentence.pageNumber}"]`,
+      );
+      pageEl?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [activeSentence, pdf, loading]);
 
   // Keep latest state ref synced for keepalive flush & resize/zoom anchoring
   useEffect(() => {
