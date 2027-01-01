@@ -157,8 +157,8 @@ public sealed class KokoroTtsEngine : ITtsEngine, IDisposable
                 return Result.Failure<SynthesizedAudio>(TtsErrors.SynthesisFailed);
             }
 
-            var audioSec = audio.SampleRate > 0 ? (double)audio.NumSamples / audio.SampleRate : 0.0;
-            _logger.LogInformation(
+            var audioSec = WavEncoder.GetDurationSeconds(audio.Samples.Length, audio.SampleRate);
+            _logger.LogDebug(
                 "Kokoro synthesized {TextLength} chars for {VoiceId} (gateWait={GateWaitMs:0.0}ms, generate={GenerateMs:0.0}ms, audio={AudioSec:0.2}s, threads={NumThreads})",
                 request.Text.Length,
                 request.VoiceId.Value,

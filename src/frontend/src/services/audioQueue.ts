@@ -421,8 +421,10 @@ export class AudioQueueController {
         if (controller.signal.aborted || this.voiceId !== voiceId) {
           return null;
         }
-        const url = URL.createObjectURL(blob);
-        const entry: BufferedEntry = { url, synthesizedSpeed: speedAtRequest };
+        const entry: BufferedEntry = {
+          url: URL.createObjectURL(blob),
+          synthesizedSpeed: speedAtRequest,
+        };
         this.buffer.set(sentence.id, entry);
         return entry;
       })

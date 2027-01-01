@@ -136,6 +136,11 @@
     "arabicVoices": "أصوات عربية",
     "noVoices": "لا توجد أصوات محلية — ضع نماذج Kokoro/Piper داخل مجلد models/.",
     "buffering": "جاري توليد الصوت...",
+    "prepareKokoro": "تجهيز الجمل العشر التالية",
+    "preparingKokoro": "جاري التجهيز {{completed}}/{{total}}",
+    "kokoroPrepared": "تم تجهيز {{count}} جمل",
+    "pauseBeforeKokoroPrep": "أوقف التشغيل مؤقتاً قبل تجهيز صوت Kokoro",
+    "prepareKokoroFailed": "تعذر تجهيز صوت Kokoro. يرجى المحاولة مرة أخرى.",
     "eta": "المتبقي {{page}} في الصفحة • {{book}} في الكتاب"
   },
   "sprint": {

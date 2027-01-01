@@ -28,7 +28,7 @@ import {
 import { estimateReadingEta } from '../../services/etaCalculator';
 import { getReadingProgress, saveReadingProgress } from '../../services/progressApi';
 import { computeSkippedSentenceIds } from '../../services/smartTextFilter';
-import { listVoices } from '../../services/ttsApi';
+import { listVoices, prepareKokoroAudio } from '../../services/ttsApi';
 import type { BookmarkDto, BookmarkKind } from '../../types/bookmark';
 import type { BookDto } from '../../types/library';
 import type { ReadingProgressDto, ThemeMode } from '../../types/progress';
@@ -76,6 +76,11 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const [playerError, setPlayerError] = useState<string | null>(null);
+  const [kokoroPreparation, setKokoroPreparation] = useState<{
+    isPreparing: boolean;
+    completed: number;
+    total: number;
+  } | null>(null);
   const [focusMode, setFocusMode] = useState(false);
   const [focusDimIntensity, setFocusDimIntensity] = useState<FocusDimIntensity>('medium');
   const [skipHeaders, setSkipHeaders] = useState(true);
@@ -88,6 +93,8 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const queueRef = useRef<AudioQueueController | null>(null);
+  const preparationControllerRef = useRef<AbortController | null>(null);
+  const preparationSentenceIdRef = useRef<string | null>(null);
   const scrolledToResumePageRef = useRef<number | null>(null);
   const pendingRestoredSentenceIdRef = useRef<string | null>(null);
   const progressLoadedRef = useRef(false);
@@ -123,10 +130,24 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
     });
     queueRef.current = queue;
     return () => {
+      preparationControllerRef.current?.abort();
+      preparationSentenceIdRef.current = null;
       queue.dispose();
       queueRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    if (
+      preparationControllerRef.current &&
+      preparationSentenceIdRef.current !== activeSentence?.id
+    ) {
+      preparationControllerRef.current.abort();
+      preparationControllerRef.current = null;
+      preparationSentenceIdRef.current = null;
+      setKokoroPreparation(null);
+    }
+  }, [activeSentence?.id]);
 
   // Load available local Kokoro/Piper voices + saved per-book progress & voice/speed
   useEffect(() => {
@@ -387,16 +408,77 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
     [selectedVoiceId, skipHeaders, skippedSentenceIds, sentencesByPage, orderedSentences],
   );
 
+  const cancelKokoroPreparation = useCallback(() => {
+    preparationControllerRef.current?.abort();
+    preparationControllerRef.current = null;
+    preparationSentenceIdRef.current = null;
+    setKokoroPreparation(null);
+  }, []);
+
+  const handlePlaybackToggle = useCallback(() => {
+    cancelKokoroPreparation();
+    queueRef.current?.togglePlayPause();
+  }, [cancelKokoroPreparation]);
+
+  const handlePlaybackStep = useCallback((delta: number) => {
+    cancelKokoroPreparation();
+    queueRef.current?.step(delta);
+  }, [cancelKokoroPreparation]);
+
   const handleSpeedChange = useCallback((nextSpeed: number) => {
+    cancelKokoroPreparation();
     const clamped = Math.max(0.5, Math.min(2.5, Math.round(nextSpeed * 10) / 10));
     setSpeed(clamped);
     queueRef.current?.setSpeed(clamped);
-  }, []);
+  }, [cancelKokoroPreparation]);
 
   const handleVoiceChange = useCallback((voiceId: string) => {
+    cancelKokoroPreparation();
     setSelectedVoiceId(voiceId);
     queueRef.current?.setVoice(voiceId);
-  }, []);
+  }, [cancelKokoroPreparation]);
+
+  const handlePrepareKokoroAudio = useCallback(async () => {
+    if (!selectedVoiceId?.startsWith('kokoro_') || !activeSentence || isPlaying) return;
+
+    const activeIndex = orderedSentences.findIndex((sentence) => sentence.id === activeSentence.id);
+    if (activeIndex < 0) return;
+
+    cancelKokoroPreparation();
+    const controller = new AbortController();
+    preparationControllerRef.current = controller;
+    preparationSentenceIdRef.current = activeSentence.id;
+    const texts = orderedSentences.slice(activeIndex, activeIndex + 10).map((sentence) => sentence.text);
+    setPlayerError(null);
+    setKokoroPreparation({ isPreparing: true, completed: 0, total: texts.length });
+
+    try {
+      await prepareKokoroAudio(
+        texts,
+        selectedVoiceId,
+        speed,
+        controller.signal,
+        (completed, total) => {
+          if (!controller.signal.aborted) {
+            setKokoroPreparation({ isPreparing: true, completed, total });
+          }
+        },
+      );
+      if (!controller.signal.aborted) {
+        setKokoroPreparation({ isPreparing: false, completed: texts.length, total: texts.length });
+      }
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setKokoroPreparation(null);
+        setPlayerError(err instanceof Error ? err.message : t('player.prepareKokoroFailed'));
+      }
+    } finally {
+      if (preparationControllerRef.current === controller) {
+        preparationControllerRef.current = null;
+        preparationSentenceIdRef.current = null;
+      }
+    }
+  }, [activeSentence, cancelKokoroPreparation, isPlaying, orderedSentences, selectedVoiceId, speed, t]);
 
   const handleSprintExpired = useCallback(() => {
     queueRef.current?.requestPauseAfterCurrentSentence(() => {
@@ -420,13 +502,13 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
       const isRtl = document.documentElement.dir === 'rtl';
       if (e.code === 'Space') {
         e.preventDefault();
-        queueRef.current?.togglePlayPause();
+        handlePlaybackToggle();
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
-        queueRef.current?.step(isRtl ? -1 : 1);
+        handlePlaybackStep(isRtl ? -1 : 1);
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        queueRef.current?.step(isRtl ? 1 : -1);
+        handlePlaybackStep(isRtl ? 1 : -1);
       } else if (e.key === '[') {
         e.preventDefault();
         handleSpeedChange(speed - 0.1);
@@ -454,7 +536,7 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [speed, handleSpeedChange, handleSaveCurrentSentence]);
+  }, [speed, handleSpeedChange, handleSaveCurrentSentence, handlePlaybackStep, handlePlaybackToggle]);
 
   const jumpToPage = useCallback(
     (targetPage: number) => {
@@ -735,20 +817,20 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
   );
 
   const handleMediaPlay = useCallback(() => {
-    if (!isPlaying) queueRef.current?.togglePlayPause();
-  }, [isPlaying]);
+    if (!isPlaying) handlePlaybackToggle();
+  }, [handlePlaybackToggle, isPlaying]);
 
   const handleMediaPause = useCallback(() => {
     if (isPlaying) queueRef.current?.pause();
   }, [isPlaying]);
 
   const handleMediaPrev = useCallback(() => {
-    queueRef.current?.step(-1);
-  }, []);
+    handlePlaybackStep(-1);
+  }, [handlePlaybackStep]);
 
   const handleMediaNext = useCallback(() => {
-    queueRef.current?.step(1);
-  }, []);
+    handlePlaybackStep(1);
+  }, [handlePlaybackStep]);
 
   useMediaSession({
     bookTitle: book.title,
@@ -1046,7 +1128,7 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
                 type="button"
                 onClick={() => {
                   setSprintDoneBanner(false);
-                  queueRef.current?.togglePlayPause();
+                  handlePlaybackToggle();
                 }}
                 className="rounded-lg bg-violet-600 px-3 py-1 text-xs font-medium text-white transition hover:bg-violet-500"
               >
@@ -1074,10 +1156,12 @@ export function PdfReader({ book, themeMode, onThemeModeChange, onBack }: PdfRea
         activeSentence={activeSentence}
         eta={readingEta}
         error={playerError}
-        onTogglePlay={() => queueRef.current?.togglePlayPause()}
-        onStep={(delta) => queueRef.current?.step(delta)}
+        onTogglePlay={handlePlaybackToggle}
+        onStep={handlePlaybackStep}
         onSpeedChange={handleSpeedChange}
         onVoiceChange={handleVoiceChange}
+        onPrepareKokoroAudio={() => void handlePrepareKokoroAudio()}
+        preparation={kokoroPreparation}
       />
     </div>
   );

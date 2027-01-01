@@ -98,6 +98,18 @@ public sealed class TtsInfrastructureTests : IDisposable
         Assert.Equal(short.MaxValue, BinaryPrimitives.ReadInt16LittleEndian(wav.AsSpan(48, 2)));
     }
 
+    [Theory]
+    [InlineData(12500, 25000, 0.5)]
+    [InlineData(0, 24000, 0.0)]
+    [InlineData(100, 0, 0.0)]
+    public void WavEncoder_GetDurationSeconds_ShouldUseActualSampleCount(
+        int sampleCount,
+        int sampleRate,
+        double expectedSeconds)
+    {
+        Assert.Equal(expectedSeconds, WavEncoder.GetDurationSeconds(sampleCount, sampleRate));
+    }
+
     [Fact]
     public void KokoroTtsEngine_WhenModelFilesMissing_ShouldDegradeGracefully()
     {
