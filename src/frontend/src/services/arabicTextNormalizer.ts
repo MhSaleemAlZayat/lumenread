@@ -38,6 +38,25 @@ const ZERO_WIDTH_AND_BIDI_REGEX = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEF
 // Only single-letter Presentation Forms-B positional glyphs (excludes Lam-Alef ligatures U+FEF5-U+FEFC
 // and Presentation Forms-A ligatures U+FB50-U+FDFF, which are atomic logical ligatures).
 const POSITIONAL_FORM_RUN_REGEX = /[\uFE81-\uFEF4]+/g;
+
+function stripInvalidTtsChars(text: string): string {
+  let out = '';
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    const isReplacementOrPua =
+      code === 0xfffd ||
+      (code >= 0xe000 && code <= 0xf8ff) ||
+      (code >= 0xfdd0 && code <= 0xfdef) ||
+      code >= 0xfffe;
+    const isNonWhitespaceControl =
+      (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) ||
+      (code >= 0x7f && code <= 0x9f);
+    if (!isReplacementOrPua && !isNonWhitespaceControl) {
+      out += text[i];
+    }
+  }
+  return out;
+}
 const PRESENTATION_DIACRITIC_REGEX = /[\uFE70-\uFE72\uFE74\uFE76-\uFE7F]/g;
 
 type PresentationFormKind = 'initial' | 'medial' | 'final' | 'other';
@@ -149,12 +168,14 @@ export function normalizePdfTextFragment(raw: string): string {
     (ch) => PRESENTATION_DIACRITICS_MAP[ch] ?? ch,
   );
 
-  return mappedDiacritics
-    .normalize('NFKC')
-    .replace(ZERO_WIDTH_AND_BIDI_REGEX, '')
-    .replace(/\u0640+/g, '')
-    .replace(/\s+([\u064B-\u065F\u0670])/g, '$1')
-    .replace(/[ \t\r\n]+/g, ' ');
+  return stripInvalidTtsChars(
+    mappedDiacritics
+      .normalize('NFKC')
+      .replace(ZERO_WIDTH_AND_BIDI_REGEX, '')
+      .replace(/\u0640+/g, '')
+      .replace(/\s+([\u064B-\u065F\u0670])/g, '$1')
+      .replace(/[ \t\r\n]+/g, ' '),
+  );
 }
 
 export interface TextQualityAssessment {

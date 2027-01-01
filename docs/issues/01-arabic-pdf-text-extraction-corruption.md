@@ -125,7 +125,12 @@ Inside `pdfjs-dist`'s worker (`runBidiTransform`), **`normalizeUnicode(text)` ru
 
 **Fix:** Call `page.getTextContent({ disableNormalization: true })` in both `PdfPage.tsx` and `pdfMetadataExtractor.ts` so `pdf.js`'s `bidi()` moves each ligature codepoint atomically, and then expand ligatures with `NFKC` **after** `bidi()` in `normalizePdfTextFragment()`. Additionally, repair 2-glyph reversed leading `[final, initial]` Presentation-Form-B pairs (such as `ﺎﺛ` in `ﻹﺎﺛرة` → `لإثارة` and `ﺎﺑ` in `ﺎﺑﳌﻘﺎﺑﻞ` → `بالمقابل`) while preserving valid logical boundaries (`ﻘﺎﺑﻞ` → `قابل`), and separate short paragraph-ending lines so trailing superscript footnote numbers (`طبرية". 24`) do not bleed onto the next paragraph.
 
-### Cause 6 — Missing / Broken `ToUnicode` CMap or Scanned Image PDFs (PDF-Level Limitation)
+### Cause 6 — `U+FFFD` (Replacement Character) Destabilizing Piper's Arabic VITS Vocoder Into Noise
+In PDFs where a subset font's `ToUnicode` CMap literally maps a few custom ligatures to `<FFFD>` (verified in `b104142b7a8c480cabb3adb2e8b6810e.pdf` CMaps #6/#7, producing `وفذة` on PDF page 27 / printed page 26), passing even **one** `U+FFFD` (``) into `piper.exe` (`espeak-ng` + `ar_JO-clartts-medium.onnx`) destabilizes the VITS neural vocoder into 14+ seconds of unintelligible screeching noise.
+
+**Fix (Defense-in-Depth):** Strip `U+FFFD`, Private Use Area (`U+E000–U+F8FF`), Unicode non-characters, zero-width/BiDi controls, and C0/C1 control characters in both `arabicTextNormalizer.ts` (`normalizePdfTextFragment`) on the frontend and `PiperTtsEngine.SanitizeTextForSynthesis` on the backend before piping text to `piper.exe`.
+
+### Cause 7 — Missing / Broken `ToUnicode` CMap or Scanned Image PDFs (PDF-Level Limitation)
 Some legacy Arabic PDFs render visually via embedded glyph outlines (`<canvas>` looks normal), yet their embedded fonts omit or corrupt the `ToUnicode` CMap—causing `page.getTextContent()` to output replacement characters (`\uFFFD`), Private Use Area codepoints (`U+E000–U+F8FF`), or Latin-1 mojibake (`¡¢£¤¥`).
 
 String normalization cannot reconstruct missing Unicode mappings. However, the app **should detect** corrupted text layers (high ratio of PUA/`\uFFFD`/non-Arabic garbled characters on an Arabic book) and surface a clear, actionable UI warning (with optional local OCR planned as a future enhancement).

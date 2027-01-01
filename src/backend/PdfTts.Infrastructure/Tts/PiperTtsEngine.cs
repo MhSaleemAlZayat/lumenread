@@ -64,6 +64,12 @@ public sealed class PiperTtsEngine : ITtsEngine
             return Result.Failure<SynthesizedAudio>(TtsErrors.VoiceNotFound);
         }
 
+        var sanitizedText = SanitizeTextForSynthesis(request.Text);
+        if (string.IsNullOrWhiteSpace(sanitizedText))
+        {
+            return Result.Failure<SynthesizedAudio>(TtsErrors.EmptyText);
+        }
+
         // Piper uses length_scale = 1 / speed (smaller = faster)
         var lengthScale = (1.0 / request.Speed.Value).ToString("0.00", CultureInfo.InvariantCulture);
 
@@ -117,7 +123,7 @@ public sealed class PiperTtsEngine : ITtsEngine
                 }
             });
 
-            await process.StandardInput.WriteLineAsync(request.Text.AsMemory(), ct);
+            await process.StandardInput.WriteLineAsync(sanitizedText.AsMemory(), ct);
             await process.StandardInput.FlushAsync(ct);
             process.StandardInput.Close();
 
@@ -153,6 +159,58 @@ public sealed class PiperTtsEngine : ITtsEngine
 
     public static byte[] BuildWavFromPcm16Mono(byte[] pcmData, int sampleRate) =>
         WavEncoder.FromPcm16Mono(pcmData, sampleRate);
+
+    /// <summary>
+    /// Strips Unicode replacement characters (U+FFFD), Private Use Area glyphs, non-characters,
+    /// zero-width/BiDi controls, and C0/C1 control characters that destabilize espeak-ng and
+    /// Piper's VITS vocoder into unintelligible noise.
+    /// </summary>
+    public static string SanitizeTextForSynthesis(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return string.Empty;
+        }
+
+        var sb = new StringBuilder(text.Length);
+        var lastWasSpace = false;
+
+        foreach (var ch in text)
+        {
+            if (ch is '\r' or '\n' or '\t' or ' ')
+            {
+                if (!lastWasSpace && sb.Length > 0)
+                {
+                    sb.Append(' ');
+                    lastWasSpace = true;
+                }
+                continue;
+            }
+
+            if (IsUnsupportedPiperChar(ch))
+            {
+                continue;
+            }
+
+            sb.Append(ch);
+            lastWasSpace = false;
+        }
+
+        return sb.ToString().Trim();
+    }
+
+    private static bool IsUnsupportedPiperChar(char ch) =>
+        ch == '\uFFFD' ||
+        ch == '\uFEFF' ||
+        ch == '\u0640' ||
+        (ch >= '\uE000' && ch <= '\uF8FF') ||
+        (ch >= '\uFDD0' && ch <= '\uFDEF') ||
+        ch >= '\uFFFE' ||
+        (ch < '\u0020') ||
+        (ch >= '\u007F' && ch <= '\u009F') ||
+        (ch >= '\u200B' && ch <= '\u200F') ||
+        (ch >= '\u202A' && ch <= '\u202E') ||
+        (ch >= '\u2066' && ch <= '\u2069');
 
     private static Dictionary<string, DiscoveredModel> DiscoverModels(string modelsDir, ILogger logger)
     {

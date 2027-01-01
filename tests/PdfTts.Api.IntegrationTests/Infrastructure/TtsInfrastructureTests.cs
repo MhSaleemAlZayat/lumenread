@@ -83,6 +83,18 @@ public sealed class TtsInfrastructureTests : IDisposable
     }
 
     [Fact]
+    public void SanitizeTextForSynthesis_ShouldStripReplacementPuaAndControlChars()
+    {
+        var dirty = "سقوط النظام في سورية، و\uFFFDفذة\uE001\u0640 الفرص\u200F\n\tقائماً.";
+        var clean = PiperTtsEngine.SanitizeTextForSynthesis(dirty);
+
+        Assert.DoesNotContain('\uFFFD', clean);
+        Assert.DoesNotContain('\uE001', clean);
+        Assert.DoesNotContain('\u0640', clean);
+        Assert.Equal("سقوط النظام في سورية، وفذة الفرص قائماً.", clean);
+    }
+
+    [Fact]
     public void WavEncoder_FromFloat32Mono_ShouldClampAndEncodeSamples()
     {
         float[] samples = [-1.5f, 0.0f, 1.5f];

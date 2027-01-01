@@ -190,6 +190,8 @@ describe('pdfTextMapper', () => {
     expect(cleaned).not.toContain(' ');
     expect(cleaned).not.toContain('\u0640');
     expect(cleaned).toBe('كَتابَّ');
+    // Strips U+FFFD replacement chars and PUA glyphs that destabilize Piper VITS vocoders
+    expect(normalizeTextFragment('و\uFFFDفذة الفرص\uE001')).toBe('وفذة الفرص');
   });
 
   it('repairs visually reversed Presentation-Form Arabic runs without altering logical text', () => {
