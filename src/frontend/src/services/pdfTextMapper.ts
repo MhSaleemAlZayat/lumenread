@@ -368,6 +368,20 @@ export function extractPageSentences(
     .filter((line) => line.items.some((i) => !i.isWhitespace))
     .sort((a, b) => a.yTop - b.yTop);
 
+  // Measure horizontal span of each line so short paragraph-ending lines (e.g. ending with
+  // a period + superscript footnote number) cleanly start a new block on the next line.
+  const lineWidths = nonEmptyLines.map((line) => {
+    const nonWs = line.items.filter((i) => !i.isWhitespace);
+    let minX = 1;
+    let maxX = 0;
+    for (const item of nonWs) {
+      minX = Math.min(minX, item.box.x);
+      maxX = Math.max(maxX, item.box.x + item.box.width);
+    }
+    return Math.max(0, maxX - minX);
+  });
+  const maxPageLineWidth = lineWidths.reduce((max, w) => Math.max(max, w), 0);
+
   const orderedFragments: PositionedFragment[] = [];
   nonEmptyLines.forEach((line, lineIndex) => {
     const prevLine = lineIndex > 0 ? nonEmptyLines[lineIndex - 1] : null;
@@ -377,7 +391,18 @@ export function extractPageSentences(
 
     const isParagraphGap = prevLine !== null && verticalGap > maxHeight * 0.75;
     const isFontSizeJump = prevLine !== null && minHeight > 0 && (maxHeight - minHeight) / minHeight > 0.25;
-    const startsNewBlock = isParagraphGap || isFontSizeJump;
+    const prevLineText = prevLine
+      ? prevLine.items
+          .filter((i) => !i.isWhitespace)
+          .map((i) => i.text)
+          .join('')
+      : '';
+    const isShortParagraphEndingLine =
+      prevLine !== null &&
+      maxPageLineWidth > 0.35 &&
+      lineWidths[lineIndex - 1] < maxPageLineWidth * 0.6 &&
+      /[.!؟:]/.test(prevLineText);
+    const startsNewBlock = isParagraphGap || isFontSizeJump || isShortParagraphEndingLine;
 
     const lineText = line.items
       .filter((i) => !i.isWhitespace)

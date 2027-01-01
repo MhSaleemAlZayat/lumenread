@@ -698,7 +698,7 @@ export async function extractBookMetadataFromSource(
       try {
         const page = await pdf.getPage(pageNum);
         const viewport = page.getViewport({ scale: 1 });
-        const content = await page.getTextContent();
+        const content = await page.getTextContent({ disableNormalization: true });
         const rawItems: RawPdfTextItem[] = [];
         for (const item of content.items) {
           if (isRawTextItem(item)) {

@@ -115,7 +115,17 @@ We can detect visual-order Arabic presentation runs reliably before `NFKC` becau
 - In logical order, **initial forms** appear at the start of a word and **final forms** appear at the end.
 - In visual (reversed) order, **final forms** appear before **initial/medial forms** (e.g., final `ﺔ` at index 0, initial `ﺻ` at the last index).
 
-### Cause 5 — Missing / Broken `ToUnicode` CMap or Scanned Image PDFs (PDF-Level Limitation)
+### Cause 5 — `pdf.js` Worker Pre-BiDi Normalization Reversing Arabic Presentation Forms-A Ligatures (Major Adobe/Word Arabic PDF Bug)
+In Arabic PDFs created by Adobe InDesign / Acrobat / Microsoft Word using traditional Arabic fonts (verified on `b104142b7a8c480cabb3adb2e8b6810e.pdf`), common 2- and 3-letter Arabic ligatures are encoded as single **Arabic Presentation Forms-A** codepoints (`U+FB50–U+FDFF`, e.g. `ﰲ` = `في`, `ﳌ` = `لم`, `ﱪ` = `بر`, `ﱰ` = `تر`, `ﲑ` = `ير`, `ﳍ` = `له`, `ﳝ` = `يم`, `ﳉ` = `لج`, `ﲦ` = `لمح`, `ﲔ` = `ين`, `ﱴ` = `تي`).
+
+Inside `pdfjs-dist`'s worker (`runBidiTransform`), **`normalizeUnicode(text)` runs BEFORE `bidi(text)`** whenever `disableNormalization` is `false` (the default):
+1. `normalizeUnicode` expands the atomic ligature `ﳌ` → `"لم"` inside the visual-LTR string.
+2. `bidi` then reverses the RTL string character-by-character, flipping `"لم"` → **`"مل"`**, `"في"` → **`"يف"`**, `"بر"` → **`"رب"`**, `"تر"` → **`"رت"`**, `"ير"` → **`"ري"`**, `"له"` → **`"هل"`**, `"لج"` → **`"جل"`**, etc.
+3. Result: `"المفاوضات التي دارت بين إسرائيل وسورية عبر الوساطة التركية، في النصف الأول..."` becomes `"املفاوضات اليت دارت بني إسرائيل وسورية عرب الوساطة الرتكية، يف النصف الأول..."`.
+
+**Fix:** Call `page.getTextContent({ disableNormalization: true })` in both `PdfPage.tsx` and `pdfMetadataExtractor.ts` so `pdf.js`'s `bidi()` moves each ligature codepoint atomically, and then expand ligatures with `NFKC` **after** `bidi()` in `normalizePdfTextFragment()`. Additionally, repair 2-glyph reversed leading `[final, initial]` Presentation-Form-B pairs (such as `ﺎﺛ` in `ﻹﺎﺛرة` → `لإثارة` and `ﺎﺑ` in `ﺎﺑﳌﻘﺎﺑﻞ` → `بالمقابل`) while preserving valid logical boundaries (`ﻘﺎﺑﻞ` → `قابل`), and separate short paragraph-ending lines so trailing superscript footnote numbers (`طبرية". 24`) do not bleed onto the next paragraph.
+
+### Cause 6 — Missing / Broken `ToUnicode` CMap or Scanned Image PDFs (PDF-Level Limitation)
 Some legacy Arabic PDFs render visually via embedded glyph outlines (`<canvas>` looks normal), yet their embedded fonts omit or corrupt the `ToUnicode` CMap—causing `page.getTextContent()` to output replacement characters (`\uFFFD`), Private Use Area codepoints (`U+E000–U+F8FF`), or Latin-1 mojibake (`¡¢£¤¥`).
 
 String normalization cannot reconstruct missing Unicode mappings. However, the app **should detect** corrupted text layers (high ratio of PUA/`\uFFFD`/non-Arabic garbled characters on an Arabic book) and surface a clear, actionable UI warning (with optional local OCR planned as a future enhancement).

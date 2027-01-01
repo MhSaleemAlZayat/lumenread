@@ -31,11 +31,13 @@ const PRESENTATION_FINAL_FORMS = new Set<number>([
   0xfe82, 0xfe84, 0xfe86, 0xfe88, 0xfe8a, 0xfe8e, 0xfe90, 0xfe94, 0xfe96, 0xfe9a,
   0xfe9e, 0xfea2, 0xfea6, 0xfeaa, 0xfeac, 0xfeae, 0xfeb0, 0xfeb2, 0xfeb6, 0xfeba,
   0xfebe, 0xfec2, 0xfec6, 0xfeca, 0xfece, 0xfed2, 0xfed6, 0xfeda, 0xfede, 0xfee2,
-  0xfee6, 0xfeea, 0xfeee, 0xfef0, 0xfef2, 0xfefc,
+  0xfee6, 0xfeea, 0xfeee, 0xfef0, 0xfef2,
 ]);
 
 const ZERO_WIDTH_AND_BIDI_REGEX = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
-const ARABIC_PRESENTATION_RUN_REGEX = /[\uFB50-\uFDFF\uFE70-\uFEFF]+/g;
+// Only single-letter Presentation Forms-B positional glyphs (excludes Lam-Alef ligatures U+FEF5-U+FEFC
+// and Presentation Forms-A ligatures U+FB50-U+FDFF, which are atomic logical ligatures).
+const POSITIONAL_FORM_RUN_REGEX = /[\uFE81-\uFEF4]+/g;
 const PRESENTATION_DIACRITIC_REGEX = /[\uFE70-\uFE72\uFE74\uFE76-\uFE7F]/g;
 
 type PresentationFormKind = 'initial' | 'medial' | 'final' | 'other';
@@ -47,26 +49,40 @@ function classifyPresentationForm(codePoint: number): PresentationFormKind {
   return 'other';
 }
 
+// Presentation Forms-A ligatures that have a left-joining tail (initial/medial ligatures U+FC97-U+FD3D)
+function isLeftJoiningBeforeRun(raw: string, runOffset: number): boolean {
+  if (runOffset <= 0) return false;
+  const prevCode = raw.codePointAt(runOffset - 1) ?? 0;
+  return prevCode >= 0xfc97 && prevCode <= 0xfd3d;
+}
+
 /**
- * Detects and repairs contiguous Arabic Presentation-Form runs that a legacy PDF
- * generator stored in visual (left-to-right) order instead of logical reading order.
- * Standard Unicode Arabic (U+0600-U+06FF) is never modified.
+ * Detects and repairs contiguous Arabic Presentation-Form-B positional runs that
+ * were stored in visual (left-to-right) order instead of logical reading order:
+ * - Full reversed words like `ﺔﺤﻔﺻ` (`[final, medial, medial, initial]` -> `ﺻﻔﺤﺔ`)
+ * - Reversed 2-glyph pairs like `ﺎﺛ` in `ﻹﺎﺛرة` / `واﺎﺛﺌﻖ` or `ﺎﺑ` in `ﺎﺑﳌﻘﺎﺑﻞ` / `ﺎﺑﻠﻐﺔ`
+ *   where a `final` form appears at the start of a positional run before an `initial` form
+ *   without any left-joining glyph preceding it.
+ * Never reverses valid logical runs like `ﻘﺎﺑﻞ` (`[medial, final, initial, final]`)
+ * and never crosses atomic ligatures (U+FB50-U+FDFF, U+FEF5-U+FEFC) or standard U+06xx text.
  */
 export function repairVisualArabicOrder(raw: string): string {
-  if (!ARABIC_PRESENTATION_RUN_REGEX.test(raw)) {
+  if (!POSITIONAL_FORM_RUN_REGEX.test(raw)) {
     return raw;
   }
 
-  return raw.replace(ARABIC_PRESENTATION_RUN_REGEX, (run) => {
+  return raw.replace(POSITIONAL_FORM_RUN_REGEX, (run, offset: number) => {
     const chars = Array.from(run);
     if (chars.length < 2) return run;
+
+    const kinds = chars.map((ch) => classifyPresentationForm(ch.codePointAt(0) ?? 0));
 
     let logicalHits = 0;
     let visualHits = 0;
 
-    for (let i = 0; i < chars.length - 1; i++) {
-      const a = classifyPresentationForm(chars[i].codePointAt(0) ?? 0);
-      const b = classifyPresentationForm(chars[i + 1].codePointAt(0) ?? 0);
+    for (let i = 0; i < kinds.length - 1; i++) {
+      const a = kinds[i];
+      const b = kinds[i + 1];
 
       // Logical order: initial -> medial/final, or medial -> final
       if (
@@ -76,27 +92,51 @@ export function repairVisualArabicOrder(raw: string): string {
         logicalHits++;
       }
 
-      // Visual (reversed) order: final -> medial/initial, or medial -> initial
-      if (
-        (a === 'final' && (b === 'medial' || b === 'initial')) ||
-        (a === 'medial' && b === 'initial')
-      ) {
+      // Visual (reversed) order:
+      // - medial -> initial is always reversed
+      // - final -> medial is always reversed
+      // - final -> initial is reversed ONLY if the final form is NOT validly joined from a
+      //   preceding initial/medial (otherwise `ﻘﺎﺑﻞ` would look like final -> initial!)
+      if ((a === 'medial' && b === 'initial') || (a === 'final' && b === 'medial')) {
         visualHits++;
+      } else if (a === 'final' && b === 'initial') {
+        const prevKind = i > 0 ? kinds[i - 1] : 'other';
+        const nextKind = i + 2 < kinds.length ? kinds[i + 2] : 'other';
+        const validLogicalBoundary =
+          (prevKind === 'initial' || prevKind === 'medial') &&
+          (nextKind === 'medial' || nextKind === 'final');
+        if (!validLogicalBoundary) {
+          visualHits++;
+        }
       }
     }
 
     if (visualHits > logicalHits) {
       return chars.reverse().join('');
     }
+
+    // Handle a reversed 2-glyph ligature pair at the start of an otherwise logical run
+    // (e.g. `ﺎﺛﺌﻖ` -> `ﺛﺎﺌﻖ` = وثائق, `ﺎﺑﻠﻐﺔ` -> `ﺑﺎﻠﻐﺔ` = باللغة):
+    // a `final` form cannot validly begin a positional run unless preceded by a left-joining ligature.
+    if (
+      kinds[0] === 'final' &&
+      kinds[1] === 'initial' &&
+      !isLeftJoiningBeforeRun(raw, offset)
+    ) {
+      [chars[0], chars[1]] = [chars[1], chars[0]];
+      return chars.join('');
+    }
+
     return run;
   });
 }
 
 /**
  * Normalizes a raw PDF text fragment for clean English & Arabic reading:
- * - Repairs visually reversed Presentation-Form Arabic runs before NFKC.
+ * - Repairs visually reversed Presentation-Form-B positional runs before NFKC.
  * - Maps Presentation-Form diacritics (U+FE70-U+FE7F) directly to combining marks so
  *   NFKC never injects bogus spaces inside Arabic words.
+ * - Expands Presentation Forms-A/B ligatures (e.g. ﰲ، ﳌ، ﱪ، ﱰ) via NFKC AFTER pdf.js BiDi.
  * - Strips zero-width/BiDi control characters and tatweel elongation (\u0640).
  * - Removes any space NFKC inserts before combining Arabic diacritics (e.g. U+FC5E-U+FC63).
  */

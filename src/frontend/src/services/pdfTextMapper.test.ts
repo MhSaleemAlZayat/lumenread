@@ -197,9 +197,50 @@ describe('pdfTextMapper', () => {
     expect(normalizeTextFragment('ﺔﺤﻔﺻ')).toBe('صفحة');
     // Already logical Presentation-Form stays logical
     expect(normalizeTextFragment('ﺻﻔﺤﺔ')).toBe('صفحة');
+    // Reversed 2-glyph pair after Lam-Alef ligature or word start (e.g. لإثارة، بالمقابل، وثائق)
+    expect(normalizeTextFragment('ﻹﺎﺛرة')).toBe('لإثارة');
+    expect(normalizeTextFragment('ﺎﺑ\uFCCC\uFED8\uFE8E\uFE91\uFEDE')).toBe('بالمقابل');
+    expect(normalizeTextFragment('و\uFE8E\uFE9B\uFE8C\uFED6')).toBe('وثائق');
+    // Valid logical medial -> final -> initial -> final (`قابل`) must NEVER be reversed
+    expect(normalizeTextFragment('\uFED8\uFE8E\uFE91\uFEDE')).toBe('قابل');
     // Standard Arabic (U+0600-U+06FF) is never reversed
     expect(repairVisualArabicOrder('ة و')).toBe('ة و');
     expect(repairVisualArabicOrder('ات والإ')).toBe('ات والإ');
+  });
+
+  it('expands Arabic Presentation Forms-A ligatures cleanly after pdf.js disableNormalization', () => {
+    // Matches real output from page.getTextContent({ disableNormalization: true })
+    const items: RawPdfTextItem[] = [
+      makeItem('اﺳﺘﻐﻠﺖ اﻷوﺳﺎط اﻹﺳﺮاﺋﻴﻠﻴﺔ اﻟﺘﺤﻀ\uFC91ات \uFCCDﺬﻩ ا\uFCCCﻔﺎوﺿﺎت ﻹﺎﺛرة ﻣﻮﺿﻮ', 226.4, 603.8, 301.3, 18),
+      makeItem('ع أراﺿﻲ "اﻟﻜ\uFC91ﻳﻦ', 150.1, 603.8, 80, 18),
+      makeItem(' ', 148.8, 603.8, 0.1, 18),
+      makeItem('ﻛﺎ\uFCDDﻴﺖ" \uFC32 ﺣﻮران', 67.7, 603.8, 81.2, 18),
+      makeItem('وا\uFCC9ﻮﻻن،', 388.7, 572.9, 139.1, 18),
+    ];
+
+    const sentences = extractPageSentences(items, 595, 842, 26, 'ar');
+
+    expect(sentences).toHaveLength(1);
+    expect(sentences[0].text).toBe(
+      'استغلت الأوساط الإسرائيلية التحضيرات لهذه المفاوضات لإثارة موضوع أراضي "الكيرين كايميت" في حوران والجولان،',
+    );
+  });
+
+  it('separates short paragraph-ending lines with footnote numbers from the next paragraph', () => {
+    const items: RawPdfTextItem[] = [
+      makeItem('بديلة، على سبيل المثال أراضٍ تضمن السيطرة على مصادر المياه وتمنع السوريين من الوصول إلى بحيرة', 68, 696.7, 459.7, 18),
+      makeItem('طبرية"', 501.3, 665.8, 26.5, 18),
+      makeItem('.', 496.6, 665.8, 5, 18),
+      makeItem('24', 487.1, 670.8, 9.1, 9),
+      makeItem('وعشية المفاوضات التي دارت بين إسرائيل وسورية.', 228, 634.8, 285, 18),
+    ];
+
+    const sentences = extractPageSentences(items, 595, 842, 26, 'ar');
+    const nextPara = sentences.find((s) => s.text.includes('وعشية المفاوضات'));
+
+    expect(nextPara).toBeDefined();
+    expect(nextPara?.text.startsWith('وعشية المفاوضات')).toBe(true);
+    expect(nextPara?.text).not.toContain('24');
   });
 
   it('detects corrupted ToUnicode CMap / mojibake text layers without false positives', () => {
