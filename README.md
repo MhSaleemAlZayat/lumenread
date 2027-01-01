@@ -124,3 +124,4 @@ Detailed specs live in [`docs/features/`](docs/features/):
 - [x] **07** — Smart Context Rewind & Reading Sprint (Pomodoro) Timer
 - [x] **08** — 1-Key Bookmarks, Highlights & Quick Notes
 - [x] **09** — Live Speed-Adjusted ETA & Hardware Media Keys (`MediaSession API`)
+- [x] **10** — Book Metadata, On-Demand Local PDF Extraction & Library KPIs

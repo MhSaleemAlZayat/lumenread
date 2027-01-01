@@ -262,3 +262,4 @@ Detailed requirements, API/UI contracts, bilingual edge cases, PR slice breakdow
 | 07 | Smart Context Rewind & Reading Sprint (Pomodoro) Timer | [07-context-rewind-and-sprint-timer.md](docs/features/07-context-rewind-and-sprint-timer.md) |
 | 08 | 1-Key Bookmarks, Highlights & Quick Notes | [08-bookmarks-highlights-notes.md](docs/features/08-bookmarks-highlights-notes.md) |
 | 09 | Live Speed-Adjusted ETA, Media Keys & Kokoro Voice Blending | [09-eta-media-keys-voice-blending.md](docs/features/09-eta-media-keys-voice-blending.md) |
+| 10 | Book Metadata, On-Demand Local Extraction & Library KPIs | [10-book-metadata-and-library-kpis.md](docs/features/10-book-metadata-and-library-kpis.md) |
